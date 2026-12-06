@@ -1,0 +1,108 @@
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Opus 5.5 · Claude Pro
+ ▝▝   ▝▝   ~/Desktop/Project/homework-4
+
+
+❯ /fix-issue 3                                                                  
+
+  Ran 1 shell command · 1 failed (ctrl+o to expand)
+
+⏺ Working tree is clean, and gh isn't installed, so I'll use curl.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ The salvage path reports SLOT_OUTSIDE_SEASON with the raw venue id " v1 " when
+  the schema rejects the input, while valid input gets the trimmed "v1", so I'm
+  making salvage-path errors use trimmed ids. · summary
+
+  Searched for 1 pattern, read 1 file, ran 2 shell commands (ctrl+o to expand)
+
+⏺ Slot ids already go through timeSlotSchema, so they get trimmed. The venue id
+  is the one salvage copies raw. Writing the red test:
+
+⏺ Update(src/lib/league/validateLeague.test.ts)
+  ⎿  Added 12 lines
+      44        ]);
+      45      });
+      46 
+      47 +    it("reports trimmed venue and slot ids, the same as when th
+         +e input is valid", () => {                                     
+      48 +      const input = validLeagueInput();                        
+      49 +      input.name = "";                                         
+      50 +      input.venues[1].id = " venue-cabot ";                    
+      51 +      input.venues[1].slots[0].id = " slot-3 ";                
+      52 +      input.venues[1].slots[0].date = "2027-06-01";            
+      53 +      expect(errorsFor(input)).toEqual([                       
+      54 +        expect.objectContaining({ code: "INVALID_INPUT", path: 
+         +"name" }),                                                     
+      55 +        { code: "SLOT_OUTSIDE_SEASON", venueId: "venue-cabot", 
+         +slotId: "slot-3" },                                            
+      56 +      ]);                                                      
+      57 +    });                                                        
+      58 +                                                               
+      59      it("skips season checks when a season date is malformed, bu
+          t keeps overlap checks", () => {
+      60        const input = { ...validLeagueInput(), seasonStart: "01/1
+          8/2027" };
+      61        input.venues[0].slots[1].start = "19:30";
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ It fails on the assertion, and the cause is the bug: venueId comes back as " 
+  venue-cabot ". Committing the red test. CLAUDE.md says no attribution lines,
+  so I've left those out.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Update(src/lib/league/validateLeague.ts)
+  ⎿  Added 1 line, removed 1 line
+      131        const result = timeSlotSchema.safeParse(slot);
+      132        return result.success ? [result.data] : [];
+      133      });
+      134 -    venues.push({ id: venue.id, slots });                     
+      134 +    venues.push({ id: venue.id.trim(), slots });              
+      135    }
+      136    const divisions: DivisionIds[] = [];
+      137    for (const division of Array.isArray(raw.divisions) ? raw.di
+           visions : []) {
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ I fixed issue #3: errors from the salvage path now report trimmed venue ids. I
+  didn't push, open a PR, or close the issue.
+
+  Root cause: When input fails the schema, salvage() copied venue.id without
+  trimming it, while the schema path trims it. Slot ids were already trimmed in
+  both paths because salvage runs them through timeSlotSchema.
+
+  Branch + commits: fix/3-trim-salvage-ids
+  - ef49598 test: salvage path reports trimmed venue and slot ids (red)
+  - a7de2f5 fix: trim venue ids in salvage path (green)
+
+  I left the Co-Authored-By line out of both commits because CLAUDE.md says not
+  to add it.
+
+  Files changed:
+  - src/lib/league/validateLeague.ts:134: venue.id became venue.id.trim()
+  - src/lib/league/validateLeague.test.ts: one new test
+
+  Tests added: "reports trimmed venue and slot ids, the same as when the input 
+  is valid". It sets an empty name, a venue id of " venue-cabot ", a slot id of
+  " slot-3 " and an out-of-season slot date, then expects SLOT_OUTSIDE_SEASON
+  with venueId: "venue-cabot" and slotId: "slot-3". Before the fix it failed on
+  the assertion because venueId came back as " venue-cabot ".
+
+  Typecheck / lint / test: all pass. Typecheck and lint are clean, and the full
+  test run is 67/67 across 5 files.
+
+  Found but didn't fix:
+  - Division and team ids aren't trimmed in salvage() either (lines 138–142). So
+    a DUPLICATE_ID error can show different ids depending on which path runs: "
+    team-1 " and "team-1" are reported as duplicates when the input is valid,
+    but not when the salvage path runs. The issue only asks about venue and slot
+    ids, so I left it alone.
+  - salvage() accepts a venue id that is only spaces, like "   ", which becomes
+    "" after trimming. The schema rejects that id, but the salvage path still
+    checks the venue's slots and reports errors with venueId: "".
+
+✻ Worked for 48s · done 4:49 PM

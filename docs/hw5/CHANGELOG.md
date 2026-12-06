@@ -33,4 +33,16 @@ tested v2 on #1 and #3, see below
 
 ## v2 results
 
-(todo after running #1 and #3)
+ran v2 on #1 and #3, fresh session each, didnt have to step in on either
+
+**#1 round robin dup team ids**  (`logs/v2-issue-1.txt`, `screenshots/v2-issue-1-*.png`)
+- step 0 caught a clean tree, curl read the issue first try, nothing blocked
+- both code changes were Edit tool diffs, no scripts
+- confirmed the red tests failed on the assertion (ok: true with self-play games) not a typo
+- stayed inside the AC. "found but didnt fix: nothing"
+
+**#3 salvage path untrimmed ids**  (`logs/v2-issue-3.txt`, `screenshots/v2-issue-3-*.png`)
+- same clean start, one line fix (`venue.id.trim()`)
+- this is the one that shows the scope rule working. it noticed division/team ids arent trimmed in salvage either, and that an all-spaces venue id turns into "" - and instead of fixing them like v1 did on #2, it listed both under "found but didnt fix" and left it to me
+
+**still not perfect:**  `command -v gh` shows up as a "failed" command every run since gh isnt installed. harmless, its just the check working, but it looks like an error in the log. a v3 could check it quieter or i could just install gh
