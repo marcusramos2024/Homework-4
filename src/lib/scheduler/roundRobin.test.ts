@@ -110,3 +110,19 @@ describe("generateRoundRobin with fewer than 2 teams", () => {
     });
   });
 });
+
+describe("generateRoundRobin with duplicate team ids", () => {
+  it("returns DUPLICATE_TEAM_ID with the repeated id", () => {
+    expect(generateRoundRobin(["a", "a", "b"], SEED)).toEqual({
+      ok: false,
+      error: { code: "DUPLICATE_TEAM_ID", id: "a" },
+    });
+  });
+
+  it("returns DUPLICATE_TEAM_ID when the repeat is not adjacent", () => {
+    expect(generateRoundRobin(["a", "b", "c", "b"], SEED)).toEqual({
+      ok: false,
+      error: { code: "DUPLICATE_TEAM_ID", id: "b" },
+    });
+  });
+});
