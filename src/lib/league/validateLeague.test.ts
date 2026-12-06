@@ -44,6 +44,18 @@ describe("validateLeague", () => {
       ]);
     });
 
+    it("reports trimmed venue and slot ids, the same as when the input is valid", () => {
+      const input = validLeagueInput();
+      input.name = "";
+      input.venues[1].id = " venue-cabot ";
+      input.venues[1].slots[0].id = " slot-3 ";
+      input.venues[1].slots[0].date = "2027-06-01";
+      expect(errorsFor(input)).toEqual([
+        expect.objectContaining({ code: "INVALID_INPUT", path: "name" }),
+        { code: "SLOT_OUTSIDE_SEASON", venueId: "venue-cabot", slotId: "slot-3" },
+      ]);
+    });
+
     it("skips season checks when a season date is malformed, but keeps overlap checks", () => {
       const input = { ...validLeagueInput(), seasonStart: "01/18/2027" };
       input.venues[0].slots[1].start = "19:30";
