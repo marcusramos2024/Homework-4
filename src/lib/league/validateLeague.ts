@@ -131,7 +131,7 @@ function salvage(input: unknown): LeagueIds & { season: Season | null } {
       const result = timeSlotSchema.safeParse(slot);
       return result.success ? [result.data] : [];
     });
-    venues.push({ id: venue.id, slots });
+    venues.push({ id: venue.id.trim(), slots });
   }
   const divisions: DivisionIds[] = [];
   for (const division of Array.isArray(raw.divisions) ? raw.divisions : []) {
