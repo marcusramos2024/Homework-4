@@ -50,6 +50,27 @@ describe("validateLeague", () => {
       expect(errorsFor(input).map((e) => e.code)).toEqual(["INVALID_INPUT", "SLOT_OVERLAP"]);
     });
 
+    it("still reports duplicate slot ids next to an invalid name", () => {
+      const input = validLeagueInput();
+      input.name = "";
+      input.venues[1].slots[0].id = "slot-1";
+      expect(errorsFor(input)).toEqual([
+        expect.objectContaining({ code: "INVALID_INPUT", path: "name" }),
+        { code: "DUPLICATE_ID", kind: "slot", id: "slot-1" },
+      ]);
+    });
+
+    it("still reports duplicate team and division ids next to an invalid name", () => {
+      const input = validLeagueInput();
+      input.name = "";
+      input.divisions.push({ id: "div-open", name: "Copy", teams: [{ id: "team-1", name: "X" }] });
+      expect(errorsFor(input)).toEqual([
+        expect.objectContaining({ code: "INVALID_INPUT", path: "name" }),
+        { code: "DUPLICATE_ID", kind: "division", id: "div-open" },
+        { code: "DUPLICATE_ID", kind: "team", id: "team-1" },
+      ]);
+    });
+
     it("returns only the input error when the whole thing is not an object", () => {
       expect(errorsFor("not a league").map((e) => e.code)).toEqual(["INVALID_INPUT"]);
       expect(errorsFor(null).map((e) => e.code)).toEqual(["INVALID_INPUT"]);
