@@ -1,0 +1,176 @@
+▗ ▗   ▖ ▖  Claude Code v2.1.337
+           Opus 5.5 · Claude Pro
+ ▘▘   ▝▝   ~/Desktop/Project/homework-4
+
+
+❯ /clear                                                                        
+
+❯ /fix-issue 2                                                                  
+
+  Ran 2 shell commands · 1 failed (ctrl+o to expand)
+
+⏺ validateLeague drops DUPLICATE_ID errors when another field is also invalid,
+  because the salvage path never calls findDuplicateIds. The fix must return
+  both INVALID_INPUT and DUPLICATE_ID for an invalid name plus duplicate slot
+  ids, and leave valid input unchanged. · summary
+
+  Listed 1 directory, ran 2 shell commands · 1 failed (ctrl+o to expand)
+
+⏺ Found the bug: salvage() (src/lib/league/validateLeague.ts:112) only pulls out
+  venues and slots, and the failure branch (line 31) never calls
+  findDuplicateIds. Writing the failing test now.
+
+⏺ Update(src/lib/league/validateLeague.test.ts)
+  ⎿  Added 21 lines
+      50        expect(errorsFor(input).map((e) => e.code)).toEqual(["INV
+          ALID_INPUT", "SLOT_OVERLAP"]);
+      51      });
+      52 
+      53 +    it("still reports duplicate slot ids next to an invalid nam
+         +e", () => {                                                    
+      54 +      const input = validLeagueInput();                        
+      55 +      input.name = "";                                         
+      56 +      input.venues[1].slots[0].id = "slot-1";                  
+      57 +      expect(errorsFor(input)).toEqual([                       
+      58 +        expect.objectContaining({ code: "INVALID_INPUT", path: 
+         +"name" }),                                                     
+      59 +        { code: "DUPLICATE_ID", kind: "slot", id: "slot-1" },  
+      60 +      ]);                                                      
+      61 +    });                                                        
+      62 +                                                               
+      63 +    it("still reports duplicate team and division ids next to a
+         +n invalid name", () => {                                       
+      64 +      const input = validLeagueInput();                        
+      65 +      input.name = "";                                         
+      66 +      input.divisions.push({ id: "div-open", name: "Copy", team
+         +s: [{ id: "team-1", name: "X" }] });                           
+      67 +      expect(errorsFor(input)).toEqual([                       
+      68 +        expect.objectContaining({ code: "INVALID_INPUT", path: 
+         +"name" }),                                                     
+      69 +        { code: "DUPLICATE_ID", kind: "division", id: "div-open
+         +" },                                                           
+      70 +        { code: "DUPLICATE_ID", kind: "team", id: "team-1" },  
+      71 +      ]);                                                      
+      72 +    });                                                        
+      73 +                                                               
+      74      it("returns only the input error when the whole thing is no
+          t an object", () => {
+      75        expect(errorsFor("not a league").map((e) => e.code)).toEq
+          ual(["INVALID_INPUT"]);
+      76        expect(errorsFor(null).map((e) => e.code)).toEqual(["INVA
+          LID_INPUT"]);
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Both new tests fail for the expected reason, and the other 26 still pass.
+  Committing red.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Next, the fix: findDuplicateIds will take only the id structure, and salvage
+  will also pull out well-formed division and team ids.
+
+⏺ Bash(python3 - <<'EOF'
+      p="src/lib/league/validateLeague.ts"…)
+  ⎿        Tests  28 passed (28)
+  ⎿  Updated src/lib/league/validateLeague.ts +19 -5
+       5 
+       6  type Season = { start: DateString; end: DateString };
+       7  type VenueSlots = { id: string; slots: TimeSlot[] };
+       8 +type DivisionIds = { id: string; teams: { id: string }[] };    
+       9 +type LeagueIds = { divisions: DivisionIds[]; venues: VenueSlots
+         +[] };                                                          
+      10 
+      11  /**
+      12   * Validates raw "create league" input. Returns the league, or
+          every problem found
+     ...
+      30      message: issue.message,
+      31    }));
+      32    const partial = salvage(input);
+      31 -  return err([...inputErrors, ...checkRules(partial.season, par
+         -tial.venues)]);                                                
+      33 +  return err([                                                 
+      34 +    ...inputErrors,                                            
+      35 +    ...findDuplicateIds(partial),                              
+      36 +    ...checkRules(partial.season, partial.venues),             
+      37 +  ]);                                                          
+      38  }
+      39 
+      40  function checkRules(season: Season | null, venues: VenueSlots[]
+          ): LeagueError[] {
+     ...
+      91  }
+      92 
+      93  /** IDs must be unique within their kind across the whole leagu
+          e, or error IDs are ambiguous. */
+      88 -function findDuplicateIds(league: League): LeagueError[] {     
+      94 +function findDuplicateIds(league: LeagueIds): LeagueError[] {  
+      95    const groups = {
+      96      division: league.divisions.map((d) => d.id),
+      97      team: league.divisions.flatMap((d) => d.teams.map((t) => t.
+          id)),
+     ...
+      114    return errors;
+      115  }
+      116 
+      111 -/** Pulls out the season and the well-formed slots from input 
+          -that failed the schema. */                                    
+      112 -function salvage(input: unknown): { season: Season | null; ven
+          -ues: VenueSlots[] } {                                         
+      117 +/** Pulls out the season, the well-formed slots, and division/
+          +team ids from input that failed the schema. */                
+      118 +function salvage(input: unknown): LeagueIds & { season: Season
+          + | null } {                                                   
+      119    const raw = isRecord(input) ? input : {};
+      120    const start = raw.seasonStart;
+      121    const end = raw.seasonEnd;
+     ...
+      133      });
+      134      venues.push({ id: venue.id, slots });
+     … +14 lines (ctrl+o to expand)
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ Issue #2 is fixed on branch fix/2-validate-league-duplicate-ids, with the red
+  and green commits as the skill asked. Typecheck, lint and tests all pass.
+  Nothing was pushed and the issue is still open.
+
+  Root cause: if the schema check failed, validateLeague went down a fallback
+  path that rebuilds what it can from the bad input. That path only recovered
+  venues and slots, and it never called findDuplicateIds. So any other invalid
+  field, like an empty name, hid the DUPLICATE_ID errors.
+
+  Files changed
+  - src/lib/league/validateLeague.ts:
+    - findDuplicateIds now takes just the id structure instead of a full League.
+    - The fallback now also recovers division and team ids, and runs the
+      duplicate check before the rule checks.
+    - The valid-input path is unchanged.
+  - src/lib/league/validateLeague.test.ts: two new tests.
+
+  Tests added (in "when some fields are malformed")
+  - still reports duplicate slot ids next to an invalid name: the exact case
+    from the acceptance criteria.
+  - still reports duplicate team and division ids next to an invalid name: the
+    same gap for divisions and teams.
+
+  Both failed before the fix, and every existing test passed before and after,
+  so valid input still behaves as before.
+
+  Commits
+  - 8028610 test: report duplicate ids when other fields are invalid (red)
+  - 871163a fix: check duplicate ids on salvaged input in validateLeague (green)
+
+  I left off the Co-Authored-By line because CLAUDE.md says not to add one.
+
+  Results
+  - npm run typecheck: passes
+  - npm run lint: passes, no warnings
+  - npm run test: 5 files, 64 tests, all passing
+
+  I didn't touch your uncommitted changes to .claude/settings.json and
+  .claude/skills/fix-issue/SKILL.md; they're still sitting uncommitted on this
+  branch.
+
+✻ Crunched for 57s · done 4:37 PM
