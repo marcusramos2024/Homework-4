@@ -2,7 +2,9 @@ import { err, ok, type Result } from "../result";
 
 export type Round = { games: [string, string][]; bye: string | null };
 export type RoundRobinSchedule = Round[];
-export type RoundRobinError = { code: "TOO_FEW_TEAMS"; count: number };
+export type RoundRobinError =
+  | { code: "TOO_FEW_TEAMS"; count: number }
+  | { code: "DUPLICATE_TEAM_ID"; id: string };
 
 /** Small seeded PRNG (mulberry32): the same seed always yields the same sequence in [0, 1). */
 function mulberry32(seed: number): () => number {
@@ -37,6 +39,12 @@ export function generateRoundRobin(
   seed: number,
 ): Result<RoundRobinSchedule, RoundRobinError> {
   if (teamIds.length < 2) return err({ code: "TOO_FEW_TEAMS", count: teamIds.length });
+
+  const seen = new Set<string>();
+  for (const id of teamIds) {
+    if (seen.has(id)) return err({ code: "DUPLICATE_TEAM_ID", id });
+    seen.add(id);
+  }
 
   // An odd count gets a null placeholder; whoever is paired with it has the bye.
   const order = shuffled(teamIds, seed);
