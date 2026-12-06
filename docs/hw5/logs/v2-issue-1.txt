@@ -1,0 +1,129 @@
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Opus 5.5 · Claude Pro
+ ▝▝   ▝▝   ~/Desktop/Project/homework-4
+
+
+❯ /fix-issue 1                                                                  
+
+  Ran 1 shell command · 1 failed (ctrl+o to expand)
+
+⏺ Clean tree, no gh.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Generating a round robin with duplicate ids currently returns ok and an
+  incomplete game, giving team a two byes. I'm changing it to return a
+  DUPLICATE_TEAM_ID error while keeping unique-id behaviour and the existing
+  tests intact. · summary
+
+  Read 1 file, ran 1 shell command (ctrl+o to expand)
+
+⏺ Update(src/lib/scheduler/roundRobin.test.ts)
+  ⎿  Added 16 lines
+      110      });
+      111    });
+      112  });
+      113 +                                                              
+      114 +describe("generateRoundRobin with duplicate team ids", () => {
+      115 +  it("returns DUPLICATE_TEAM_ID with the repeated id", () => {
+      116 +    expect(generateRoundRobin(["a", "a", "b"], SEED)).toEqual(
+          +{                                                             
+      117 +      ok: false,                                              
+      118 +      error: { code: "DUPLICATE_TEAM_ID", id: "a" },          
+      119 +    });                                                       
+      120 +  });                                                         
+      121 +                                                              
+      122 +  it("returns DUPLICATE_TEAM_ID when the repeat is not adjacen
+          +t", () => {                                                   
+      123 +    expect(generateRoundRobin(["a", "b", "c", "b"], SEED)).toE
+          +qual({                                                        
+      124 +      ok: false,                                              
+      125 +      error: { code: "DUPLICATE_TEAM_ID", id: "b" },          
+      126 +    });                                                       
+      127 +  });                                                         
+      128 +});                                                           
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Both tests fail on an assertion: the function returns ok: true with self-play
+  games. That's the bug.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Update(src/lib/scheduler/roundRobin.ts)
+  ⎿  Added 3 lines, removed 1 line
+       2 
+       3  export type Round = { games: [string, string][]; bye: string |
+          null };
+       4  export type RoundRobinSchedule = Round[];
+       5 -export type RoundRobinError = { code: "TOO_FEW_TEAMS"; count: n
+         -umber };                                                       
+       5 +export type RoundRobinError =                                  
+       6 +  | { code: "TOO_FEW_TEAMS"; count: number }                   
+       7 +  | { code: "DUPLICATE_TEAM_ID"; id: string };                 
+       8 
+       9  /** Small seeded PRNG (mulberry32): the same seed always yields
+           the same sequence in [0, 1). */
+      10  function mulberry32(seed: number): () => number {
+
+⏺ Update(src/lib/scheduler/roundRobin.ts)
+  ⎿  Added 6 lines
+      40  ): Result<RoundRobinSchedule, RoundRobinError> {
+      41    if (teamIds.length < 2) return err({ code: "TOO_FEW_TEAMS", c
+          ount: teamIds.length });
+      42 
+      43 +  const seen = new Set<string>();                              
+      44 +  for (const id of teamIds) {                                  
+      45 +    if (seen.has(id)) return err({ code: "DUPLICATE_TEAM_ID", i
+         +d });                                                          
+      46 +    seen.add(id);                                              
+      47 +  }                                                            
+      48 +                                                               
+      49    // An odd count gets a null placeholder; whoever is paired wi
+          th it has the bye.
+      50    const order = shuffled(teamIds, seed);
+      51    const entrants: (string | null)[] = order.length % 2 === 0 ?
+          order : [...order, null];
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ Issue 1 is fixed on fix/1-duplicate-team-id: generateRoundRobin now returns
+  DUPLICATE_TEAM_ID with the repeated id when team ids repeat. Typecheck, lint
+  and the full test suite all pass. Nothing is pushed and the issue is still
+  open.
+
+  Root cause: generateRoundRobin only checked how many teams there were, not
+  whether their ids were unique. Repeated ids went straight into the rotation,
+  which produced games like ["a","a"] and gave a repeated team more than one
+  bye.
+
+  Branch + commits (fix/1-duplicate-team-id, off main)
+  - c0c11f5 test: reject duplicate team ids in round robin (red)
+  - d493649 fix: return DUPLICATE_TEAM_ID for repeated team ids (green)
+
+  I left the Co-Authored-By line off both commits because CLAUDE.md says not to
+  add it.
+
+  Files changed
+  - src/lib/scheduler/roundRobin.ts: added { code: "DUPLICATE_TEAM_ID"; id } to
+    the error type, and a check that returns the first repeated id. It runs
+    after the TOO_FEW_TEAMS check, so ["a"] still gives TOO_FEW_TEAMS.
+  - src/lib/scheduler/roundRobin.test.ts: new tests.
+
+  Tests added (under "generateRoundRobin with duplicate team ids")
+  - "returns DUPLICATE_TEAM_ID with the repeated id", using ["a","a","b"], the
+    case from the issue.
+  - "returns DUPLICATE_TEAM_ID when the repeat is not adjacent", using
+    ["a","b","c","b"].
+  - Before the fix, both failed on the assertion itself: the function returned
+    ok: true with self-play games, not an import or type error.
+
+  Results
+  - typecheck: pass
+  - lint: pass, no warnings
+  - test: 66/66 passed across 5 files, including the existing round robin tests
+    and the property test.
+
+  Found but didn't fix: nothing.
+
+✻ Baked for 43s · done 4:46 PM
