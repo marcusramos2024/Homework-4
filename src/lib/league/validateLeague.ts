@@ -5,6 +5,8 @@ import type { DateString, League, LeagueError, TimeSlot } from "./types";
 
 type Season = { start: DateString; end: DateString };
 type VenueSlots = { id: string; slots: TimeSlot[] };
+type DivisionIds = { id: string; teams: { id: string }[] };
+type LeagueIds = { divisions: DivisionIds[]; venues: VenueSlots[] };
 
 /**
  * Validates raw "create league" input. Returns the league, or every problem found
@@ -28,7 +30,11 @@ export function validateLeague(input: unknown): Result<League, LeagueError[]> {
     message: issue.message,
   }));
   const partial = salvage(input);
-  return err([...inputErrors, ...checkRules(partial.season, partial.venues)]);
+  return err([
+    ...inputErrors,
+    ...findDuplicateIds(partial),
+    ...checkRules(partial.season, partial.venues),
+  ]);
 }
 
 function checkRules(season: Season | null, venues: VenueSlots[]): LeagueError[] {
@@ -85,7 +91,7 @@ function findOverlaps(venue: VenueSlots): LeagueError[] {
 }
 
 /** IDs must be unique within their kind across the whole league, or error IDs are ambiguous. */
-function findDuplicateIds(league: League): LeagueError[] {
+function findDuplicateIds(league: LeagueIds): LeagueError[] {
   const groups = {
     division: league.divisions.map((d) => d.id),
     team: league.divisions.flatMap((d) => d.teams.map((t) => t.id)),
@@ -108,8 +114,8 @@ function findDuplicateIds(league: League): LeagueError[] {
   return errors;
 }
 
-/** Pulls out the season and the well-formed slots from input that failed the schema. */
-function salvage(input: unknown): { season: Season | null; venues: VenueSlots[] } {
+/** Pulls out the season, the well-formed slots, and division/team ids from input that failed the schema. */
+function salvage(input: unknown): LeagueIds & { season: Season | null } {
   const raw = isRecord(input) ? input : {};
   const start = raw.seasonStart;
   const end = raw.seasonEnd;
@@ -127,7 +133,15 @@ function salvage(input: unknown): { season: Season | null; venues: VenueSlots[] 
     });
     venues.push({ id: venue.id, slots });
   }
-  return { season, venues };
+  const divisions: DivisionIds[] = [];
+  for (const division of Array.isArray(raw.divisions) ? raw.divisions : []) {
+    if (!isRecord(division) || typeof division.id !== "string") continue;
+    const teams = (Array.isArray(division.teams) ? division.teams : []).flatMap((team) =>
+      isRecord(team) && typeof team.id === "string" ? [{ id: team.id }] : [],
+    );
+    divisions.push({ id: division.id, teams });
+  }
+  return { season, divisions, venues };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
