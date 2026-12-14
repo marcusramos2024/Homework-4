@@ -38,6 +38,8 @@ Vitest only collects `src/**/*.test.ts` and `tests/integration/**/*.test.ts` in 
 
 Run `npm run typecheck && npm run lint && npm run test` before every commit.
 
+CI (`.github/workflows/`): `ci.yml` runs lint + `format:check`, typecheck, test with coverage, Playwright e2e on a prod build, and `npm audit --audit-level=high` + gitleaks on every PR and push to main. `claude-review.yml` posts an AI review comment; `deploy.yml` deploys Vercel previews/prod only after CI passes. Run `npm run format:check` too, CI fails on Prettier drift.
+
 ## Next.js 16 notes
 
 - Next.js 16 and React 19 APIs differ from older versions. Read the relevant guide in `node_modules/next/dist/docs/` before writing Next.js code, and follow deprecation notices.
