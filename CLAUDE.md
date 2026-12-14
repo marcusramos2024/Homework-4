@@ -58,7 +58,10 @@ CI (`.github/workflows/`): `ci.yml` runs lint + `format:check`, typecheck, test 
 - Why `adapter-pg` and not `adapter-neon`: the Neon adapter speaks Neon's WebSocket/HTTP protocol and cannot reach CI's plain Postgres container; `pg` over TCP works for both.
 - Instants are UTC `DateTime`. Local calendar values stay local: `date` columns are Postgres `DATE`, `start` is `"HH:MM"`, and `TimeSlot.startsAt` holds the UTC instant.
 - Composite relations (`[teamId, leagueId]` -> `Team[id, leagueId]` and similar) make the database refuse a membership, team or game that points into another league.
-- New migration: edit the schema, run `npm run db:migrate -- --name <what>`, commit `prisma/migrations/`. CI applies migrations to its container; the production deploy job in `deploy.yml` runs `prisma migrate deploy` before `vercel deploy`. Previews share the dev database and do not migrate.
+- New migration: edit the schema, run `npm run db:migrate -- --name <what>`, commit `prisma/migrations/`. If `migrate dev` refuses because it is non-interactive (it does whenever it has warnings), generate the SQL instead: `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script > prisma/migrations/<UTC timestamp>_<name>/migration.sql`, then `npx prisma migrate deploy`.
+- CI applies migrations to its container; the production deploy job in `deploy.yml` runs `prisma migrate deploy` before `vercel deploy`. Previews share the dev database and do not migrate.
+- Migrations reach production before the new code, so keep them additive (expand/contract): add columns and tables freely, but drop or rename only in a later release, after no deployed code uses the old shape.
+- Not enforced by the schema yet, so services must check: a score report's team is the game's home or away team; an RSVP's user is on one of the game's teams; a game's two teams differ and are in the game's division; captain/player memberships have a team and coordinator memberships don't.
 - Integration tests use `tests/integration/helpers/testDb.ts`. Each file creates its own rows with a random suffix and deletes them in `afterAll`, so files can run in parallel. Without `DATABASE_URL_TEST` they skip locally and fail in CI.
 
 ## Auth
@@ -72,6 +75,8 @@ CI (`.github/workflows/`): `ci.yml` runs lint + `format:check`, typecheck, test 
   ```
 - `requireUser()` creates our `User` row the first time a Clerk user shows up and reads it by `clerkId` after that.
 - Roles are exact, not hierarchical: a coordinator is not implicitly a captain. Roles and team IDs come only from `Membership` (via `AuthStore`).
+- Pass `requireRole` the league ID of the loaded resource (`game.leagueId`), never a `leagueId` the client sent next to a `gameId`. After `requireRole(…, "CAPTAIN")`, use `membership.teamId`, not a client team ID.
+- The proxy does not run `auth.protect()` on public pages, so server actions posted from them must still call a `require*` helper.
 - Layout: decision rules in `src/lib/auth/permissions.ts` (pure); `createAuth({ identity, store })` in `src/server/authCore.ts` (unit-tested with fakes); Prisma store in `src/server/authStore.ts` (integration-tested); Clerk wiring in `src/server/auth.ts`.
 
 ## Claude Code setup
