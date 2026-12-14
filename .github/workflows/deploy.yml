@@ -63,8 +63,13 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.event.workflow_run.head_sha }}
           URL: ${{ steps.deploy.outputs.url }}
+          RUN_PR: ${{ github.event.workflow_run.pull_requests[0].number }}
         run: |
-          pr=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '[.[] | select(.state == "open")][0].number // empty')
+          # the run's own PR first; fall back to open PRs containing the SHA
+          pr="$RUN_PR"
+          if [ -z "$pr" ]; then
+            pr=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '[.[] | select(.state == "open")][0].number // empty')
+          fi
           if [ -z "$pr" ]; then echo "no open PR for $SHA"; exit 0; fi
           marker="<!-- vercel-preview -->"
           body="$marker
