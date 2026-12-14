@@ -87,16 +87,11 @@ As anyone, I want to view standings with tiebreakers and a playoff bracket seede
 - The bracket seeds the top K teams (configurable) as 1 vs K, 2 vs K-1, and so on.
 - Public pages show only published data.
 
-### Stretch: US-8 Natural-language reschedule
-
-As a coordinator, I want to type a change in plain English like "west gym closed next thursday" and get a proposed reschedule to review.
-
-- The model only produces a structured request (venue, date range, reason). The deterministic rescheduler from US-4 computes the moves.
-- Nothing is applied without coordinator approval.
-
 ## Out of scope (v1)
 
 Team registration and payments, referee assignment, multiple sports seasons running in parallel per league, and mobile apps.
+
+US-8 (plain english reschedule) is cut. Prof said there are no SDK tokens for the class, so no LLM calls in the app. Coordinators use the US-4 cancel/close venue flow instead.
 
 ## Security acceptance criteria (applies to every story)
 

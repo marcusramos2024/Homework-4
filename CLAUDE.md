@@ -89,7 +89,7 @@ docs/            PRD, ADRs, testing, plans
 - Don't let public pages or endpoints return emails, rosters, or RSVPs.
 - Don't trust role or team IDs sent from the client; derive them from the session.
 - Don't add dependencies without asking first.
-- Don't let the stretch AI feature write to the schedule. It only produces a structured request that the deterministic rescheduler turns into a proposal.
+- Don't add LLM/AI SDK calls to the app. US-8 was cut (no SDK tokens for the class).
 
 ## Security (OWASP Top 10 awareness)
 

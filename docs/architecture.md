@@ -17,7 +17,7 @@ All scheduling, rescheduling, standings, and seeding logic lives in `src/lib/sch
 
 - These modules import nothing from Next.js, React, Prisma, or Auth.js.
 - Input and output are plain typed objects; no I/O, no `Date.now()` (the caller passes "now" and a seed).
-- Reason: this is the most complex part of the app and it needs fast, exhaustive unit and property tests. Keeping it pure also lets us use it from server actions, scripts, and the stretch AI feature without changes.
+- Reason: this is the most complex part of the app and it needs fast, exhaustive unit and property tests. Keeping it pure also lets us use it from server actions and scripts without changes.
 
 ## ADR-3 Layering
 
@@ -37,7 +37,7 @@ Authorization is enforced in services, through the `require*` helpers, on every 
 
 ## ADR-5 Reschedules are proposals
 
-Cancelling a game creates a `RescheduleProposal`. Games only move when a coordinator approves it. The same proposal path is used by the stretch natural-language feature, so the AI never writes to the schedule directly.
+Cancelling a game creates a `RescheduleProposal`. Games only move when a coordinator approves it.
 
 ## ADR-6 Deterministic generation
 
