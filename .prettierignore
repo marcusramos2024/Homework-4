@@ -11,3 +11,6 @@ docs/hw5
 
 # skill prompts: indentation carries meaning, keep them as written
 .claude/skills/**/SKILL.md
+
+# generated prisma client
+src/generated

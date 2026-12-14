@@ -38,6 +38,8 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm install --global vercel@69.1.0
+      # install before `vercel pull` writes preview secrets to disk
+      - run: npm ci
       - name: Pull preview env
         run: >-
           vercel pull --yes --environment=preview
@@ -49,6 +51,16 @@ jobs:
         run: vercel build --token="$VERCEL_TOKEN"
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      # previews run the PR's migrations against their own Neon branch (`preview`), never
+      # production. FIXTURE_DB_TARGET=preview is set only on Vercel's Preview environment,
+      # next to the preview branch's DATABASE_URL(_UNPOOLED); without it, refuse to migrate.
+      - name: Migrate preview database
+        run: |
+          if ! grep -qxE 'FIXTURE_DB_TARGET="?preview"?' .vercel/.env.preview.local; then
+            echo "::error::Preview env is missing FIXTURE_DB_TARGET=preview; refusing to run migrations (it may point at production)"
+            exit 1
+          fi
+          node --env-file=.vercel/.env.preview.local node_modules/prisma/build/index.js migrate deploy
       - name: Deploy
         id: deploy
         run: |
@@ -101,6 +113,8 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm install --global vercel@69.1.0
+      # install before `vercel pull` writes production secrets to disk, so install scripts never see them
+      - run: npm ci
       - name: Pull production env
         run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
         env:
@@ -109,6 +123,11 @@ jobs:
         run: vercel build --prod --token="$VERCEL_TOKEN"
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      # apply pending migrations to the production database before the new code goes live
+      # (migrations must be additive, see CLAUDE.md). DATABASE_URL_UNPOOLED comes from the
+      # production env that `vercel pull` wrote; migrations need the direct url.
+      - name: Migrate production database
+        run: node --env-file=.vercel/.env.production.local node_modules/prisma/build/index.js migrate deploy
       - name: Deploy
         run: |
           url=$(vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN")
