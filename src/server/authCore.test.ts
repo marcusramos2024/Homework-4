@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+import { createAuth, type AuthStore, type Identity, type MembershipRow } from "./authCore";
+
+type Fakes = {
+  signedInAs?: string | null;
+  users?: { id: string; clerkId: string }[];
+  memberships?: (MembershipRow & { userId: string })[];
+};
+
+function setup({ signedInAs = null, users = [], memberships = [] }: Fakes = {}) {
+  const calls = { profile: 0, upsert: 0 };
+  const rows = [...users];
+  const identity: Identity = {
+    currentClerkUserId: async () => signedInAs,
+    profile: async (clerkId) => {
+      calls.profile++;
+      return { email: `${clerkId}@example.edu`, displayName: clerkId };
+    },
+  };
+  const store: AuthStore = {
+    findUserByClerkId: async (clerkId) => rows.find((u) => u.clerkId === clerkId) ?? null,
+    upsertUser: async (clerkId) => {
+      calls.upsert++;
+      const existing = rows.find((u) => u.clerkId === clerkId);
+      if (existing) return existing;
+      const created = { id: `user-${rows.length + 1}`, clerkId };
+      rows.push(created);
+      return created;
+    },
+    membershipsOf: async (userId) =>
+      memberships.filter((m) => m.userId === userId).map(({ userId: _u, ...m }) => m),
+  };
+  return { auth: createAuth({ identity, store }), calls, rows };
+}
+
+describe("requireUser", () => {
+  it("rejects a signed-out caller", async () => {
+    const { auth } = setup({ signedInAs: null });
+    expect(await auth.requireUser()).toEqual({ ok: false, error: { code: "UNAUTHENTICATED" } });
+  });
+
+  it("creates our User row on first sign-in from the Clerk profile", async () => {
+    const { auth, calls, rows } = setup({ signedInAs: "clerk_1" });
+    const result = await auth.requireUser();
+    expect(result).toEqual({ ok: true, value: { id: "user-1", clerkId: "clerk_1" } });
+    expect(rows).toHaveLength(1);
+    expect(calls.profile).toBe(1);
+  });
+
+  it("returns the existing row without calling Clerk for the profile again", async () => {
+    const { auth, calls } = setup({
+      signedInAs: "clerk_1",
+      users: [{ id: "u1", clerkId: "clerk_1" }],
+    });
+    expect(await auth.requireUser()).toEqual({ ok: true, value: { id: "u1", clerkId: "clerk_1" } });
+    expect(calls.profile).toBe(0);
+    expect(calls.upsert).toBe(0);
+  });
+});
