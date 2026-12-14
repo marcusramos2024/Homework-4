@@ -1,4 +1,25 @@
+[![CI](https://github.com/marcusramos2024/Homework-4/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/marcusramos2024/Homework-4/actions/workflows/ci.yml)
+
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+
+## CI
+
+GitHub Actions runs on every pull request and every push to `main`.
+
+| Workflow      | File                                  | What it does                                                                                                                                                                                                                                                                                   |
+| ------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CI            | `.github/workflows/ci.yml`            | Separate jobs: `lint` (ESLint + Prettier check), `typecheck`, `test` (Vitest with coverage, report uploaded as an artifact), `e2e` (Playwright against `next build` + `next start`, report uploaded on failure), `security` (`npm audit --audit-level=high` + gitleaks over the full history). |
+| Claude review | `.github/workflows/claude-review.yml` | Claude Code reviews the PR diff with C.L.E.A.R. and the security rules in `CLAUDE.md`, and posts one comment.                                                                                                                                                                                  |
+| Deploy        | `.github/workflows/deploy.yml`        | After CI passes: a Vercel preview deploy for PRs (URL posted as a PR comment) and a production deploy for pushes to `main`. Vercel's own git deploys are off in `vercel.json`.                                                                                                                 |
+
+Secrets live in GitHub Actions secrets and Vercel env vars, never in the workflow files: `CLAUDE_CODE_OAUTH_TOKEN`, `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, and (for e2e once Clerk lands) `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`.
+
+Run the same checks locally before pushing:
+
+```bash
+npm run lint && npm run format:check && npm run typecheck && npm run test
+npm run build && CI=1 npm run test:e2e
+```
 
 ## Getting Started
 

@@ -3,8 +3,7 @@ import { err, ok, type Result } from "../result";
 export type Round = { games: [string, string][]; bye: string | null };
 export type RoundRobinSchedule = Round[];
 export type RoundRobinError =
-  | { code: "TOO_FEW_TEAMS"; count: number }
-  | { code: "DUPLICATE_TEAM_ID"; id: string };
+  { code: "TOO_FEW_TEAMS"; count: number } | { code: "DUPLICATE_TEAM_ID"; id: string };
 
 /** Small seeded PRNG (mulberry32): the same seed always yields the same sequence in [0, 1). */
 function mulberry32(seed: number): () => number {

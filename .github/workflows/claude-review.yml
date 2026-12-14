@@ -1,0 +1,60 @@
+name: Claude review
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: write
+  id-token: write
+
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    # secrets are not available to fork PRs, so skip them
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          claude_args: >-
+            --allowedTools "Read,Grep,Glob,Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr comment:*)"
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+
+            You are reviewing a pull request for Fixture, an intramural league scheduler.
+            Read CLAUDE.md and docs/PRD.md first; they hold the conventions, the
+            security rules and the acceptance criteria. Get the diff with
+            `gh pr diff ${{ github.event.pull_request.number }}` and the description
+            with `gh pr view ${{ github.event.pull_request.number }}`. Read the
+            surrounding files when you need more context than the diff gives.
+
+            Review the diff with C.L.E.A.R.:
+            - Context: does the change do what the linked issue and PR description say, and nothing unrelated?
+            - Logic: is it correct? Look for bugs, wrong edge cases, off-by-one, bad error handling.
+            - Evidence: are the acceptance criteria covered by tests (TDD red/green), and do the tests really check them?
+            - Architecture: does it follow the layering (thin src/app, DB only in src/server, pure src/lib with no Date.now/new Date, typed results, Zod at every boundary)?
+            - Risk: security and data exposure, using the OWASP section and the security acceptance criteria in CLAUDE.md and docs/PRD.md:
+              server-side role checks with the require* helpers on every mutation and non-public read,
+              role and team IDs never trusted from the client, no secrets or connection strings,
+              no $queryRawUnsafe, public pages never returning emails/rosters/RSVPs,
+              reschedules only through RescheduleProposal, no new dependencies or LLM SDK calls.
+
+            Then post exactly ONE comment on the PR with
+            `gh pr comment ${{ github.event.pull_request.number }} --body-file <file>` (write the body
+            to a file first). Format: a one-line verdict (looks good / minor changes / needs changes),
+            then one short section per C.L.E.A.R. letter. Cite findings as `path:line`, most severe first.
+            Say "nothing found" for a letter rather than padding it. Do not post any other comments
+            and do not modify files.
