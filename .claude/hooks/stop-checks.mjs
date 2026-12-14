@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Stop: if src/ or tests/ changed, run typecheck and tests before Claude finishes.
+// Stop: if src/ or tests/ changed, run typecheck, lint and tests before Claude finishes.
 // Exit 2 with the failing output on stderr so Claude keeps fixing.
 import { spawnSync } from "node:child_process";
 
@@ -24,7 +24,7 @@ const status = spawnSync("git", ["status", "--porcelain", "--", "src", "tests"],
 });
 if (status.status !== 0 || status.stdout.trim() === "") process.exit(0);
 
-for (const script of ["typecheck", "test"]) {
+for (const script of ["typecheck", "lint", "test"]) {
   const r = spawnSync("npm", ["run", script], { cwd: root, encoding: "utf8" });
   if (r.status !== 0) {
     const tail = `${r.stdout ?? ""}${r.stderr ?? ""}`.trimEnd().split("\n").slice(-40).join("\n");

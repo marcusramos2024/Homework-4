@@ -51,7 +51,7 @@ Run `npm run typecheck && npm run lint && npm run test` before every commit.
 - **Hooks** (`.claude/settings.json`, scripts in `.claude/hooks/`):
   - `protect-files.mjs` (PreToolUse, Edit/Write/MultiEdit): blocks edits to `.env*`, `prisma/migrations/**`, `package-lock.json` and `.git/`.
   - `format.mjs` (PostToolUse): runs Prettier on the edited file and `eslint --fix` on `.ts`/`.tsx`. Never blocks.
-  - `stop-checks.mjs` (Stop): if `src/` or `tests/` changed, runs `typecheck` and `test` and makes Claude keep going until they pass.
+  - `stop-checks.mjs` (Stop): if `src/` or `tests/` changed, runs `typecheck`, `lint` and `test`; if one fails, it forces Claude to make one more attempt. The retry guard (`stop_hook_active`) then lets Claude stop even if checks still fail, so read the final output.
 - **Agents** (`.claude/agents/`):
   - `security-reviewer`: read-only review of the branch diff vs `main` against the Security section here and the PRD security criteria.
   - `pr-reviewer`: C.L.E.A.R. review of a PR by number, posted with `gh pr comment`. Run it in a separate session from the one that wrote the code. Never edits code.
