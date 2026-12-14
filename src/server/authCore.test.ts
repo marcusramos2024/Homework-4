@@ -57,3 +57,94 @@ describe("requireUser", () => {
     expect(calls.upsert).toBe(0);
   });
 });
+
+const alice = { id: "u-alice", clerkId: "clerk_alice" };
+const coordOfA = {
+  id: "m1",
+  userId: alice.id,
+  leagueId: "league-a",
+  role: "COORDINATOR" as const,
+  teamId: null,
+};
+const captainOfA1 = {
+  id: "m2",
+  userId: alice.id,
+  leagueId: "league-a",
+  role: "CAPTAIN" as const,
+  teamId: "team-a1",
+};
+const playerOfA1 = {
+  id: "m3",
+  userId: alice.id,
+  leagueId: "league-a",
+  role: "PLAYER" as const,
+  teamId: "team-a1",
+};
+const captainOfB1 = {
+  id: "m4",
+  userId: alice.id,
+  leagueId: "league-b",
+  role: "CAPTAIN" as const,
+  teamId: "team-b1",
+};
+
+describe("requireRole", () => {
+  it("allows a coordinator of the league and returns the membership", async () => {
+    const { auth } = setup({ signedInAs: alice.clerkId, users: [alice], memberships: [coordOfA] });
+    expect(await auth.requireRole("league-a", "COORDINATOR")).toEqual({
+      ok: true,
+      value: {
+        user: alice,
+        membership: { id: "m1", leagueId: "league-a", role: "COORDINATOR", teamId: null },
+      },
+    });
+  });
+
+  it("rejects a signed-out caller", async () => {
+    const { auth } = setup({ signedInAs: null });
+    expect(await auth.requireRole("league-a", "COORDINATOR")).toEqual({
+      ok: false,
+      error: { code: "UNAUTHENTICATED" },
+    });
+  });
+
+  it("rejects a user with no membership", async () => {
+    const { auth } = setup({ signedInAs: alice.clerkId, users: [alice] });
+    expect(await auth.requireRole("league-a", "COORDINATOR")).toEqual({
+      ok: false,
+      error: { code: "FORBIDDEN" },
+    });
+  });
+
+  it("rejects a user with a different role in the league", async () => {
+    const { auth } = setup({
+      signedInAs: alice.clerkId,
+      users: [alice],
+      memberships: [captainOfA1, playerOfA1],
+    });
+    expect(await auth.requireRole("league-a", "COORDINATOR")).toEqual({
+      ok: false,
+      error: { code: "FORBIDDEN" },
+    });
+  });
+
+  it("rejects a coordinator of a different league", async () => {
+    const { auth } = setup({ signedInAs: alice.clerkId, users: [alice], memberships: [coordOfA] });
+    expect(await auth.requireRole("league-b", "COORDINATOR")).toEqual({
+      ok: false,
+      error: { code: "FORBIDDEN" },
+    });
+  });
+
+  it("only reads roles from the store, so another user's membership never counts", async () => {
+    const { auth } = setup({
+      signedInAs: alice.clerkId,
+      users: [alice, { id: "u-bob", clerkId: "clerk_bob" }],
+      memberships: [{ ...coordOfA, userId: "u-bob" }],
+    });
+    expect(await auth.requireRole("league-a", "COORDINATOR")).toEqual({
+      ok: false,
+      error: { code: "FORBIDDEN" },
+    });
+  });
+});
