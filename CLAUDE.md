@@ -14,7 +14,7 @@ Next.js version notes: @AGENTS.md
 
 - Next.js 16, App Router, React 19, TypeScript (strict)
 - PostgreSQL (Neon) via Prisma
-- Auth.js (NextAuth v5) with Google sign-in, roles stored in our `Membership` table
+- Clerk (`@clerk/nextjs`) for identity only; roles stored per league in our `Membership` table (ADR-7, no Clerk Organizations)
 - Zod for validation, Tailwind CSS v4 for styling
 - Vitest (unit, integration, property tests with fast-check), Playwright (E2E)
 - Vercel for preview and production deploys, GitHub Actions for CI
@@ -74,7 +74,7 @@ docs/            PRD, ADRs, testing, plans
 ## Do
 
 - Read the acceptance criteria in docs/PRD.md before touching a feature, and write tests for them first.
-- Keep `src/lib` pure: no imports from Next.js, React, Prisma, Auth.js, `src/server`, or `src/app`.
+- Keep `src/lib` pure: no imports from Next.js, React, Prisma, Clerk, `src/server`, or `src/app`.
 - Check authorization on the server in every mutation and every non-public read, using the `require*` helpers.
 - Make reschedules go through a `RescheduleProposal` that a coordinator approves.
 - Keep the scheduler deterministic: pass an explicit seed.
@@ -99,7 +99,7 @@ docs/            PRD, ADRs, testing, plans
 - **Insecure design (A04):** reschedules are proposals, never direct writes.
 - **Security misconfiguration (A05):** no debug output in production, security headers set in `next.config.ts`.
 - **Vulnerable components (A06):** `npm audit` runs in CI.
-- **Auth failures (A07):** sessions come from Auth.js only; no custom auth.
+- **Auth failures (A07):** sessions come from Clerk only; no custom auth. Roles come from our `Membership` table, never from Clerk metadata or the client.
 - **Data integrity (A08):** score changes require confirmation from the opposing captain or a coordinator.
 - **Logging (A09):** log approvals, score disputes, and role changes with user ID and time.
 - **SSRF (A10):** the app makes no user-controlled outbound requests.

@@ -6,7 +6,7 @@ Short ADR-style log. Add a new entry when a decision changes rather than rewriti
 
 - **Framework:** Next.js 16 (App Router) with TypeScript in strict mode, deployed on Vercel.
 - **Database:** PostgreSQL on Neon, accessed through Prisma.
-- **Auth:** Auth.js (NextAuth v5) with Google sign-in. Roles are stored on our own `Membership` table, not in the identity provider.
+- **Auth:** ~~Auth.js (NextAuth v5) with Google sign-in.~~ Superseded by ADR-7 (Clerk). Roles are stored on our own `Membership` table, not in the identity provider.
 - **Validation:** Zod schemas at every server boundary (server actions, route handlers).
 - **Styling:** Tailwind CSS v4.
 - **Testing:** Vitest for unit and integration, Playwright for E2E (see testing.md).
@@ -15,7 +15,7 @@ Short ADR-style log. Add a new entry when a decision changes rather than rewriti
 
 All scheduling, rescheduling, standings, and seeding logic lives in `src/lib/scheduler/` and `src/lib/standings/`.
 
-- These modules import nothing from Next.js, React, Prisma, or Auth.js.
+- These modules import nothing from Next.js, React, Prisma, or Clerk.
 - Input and output are plain typed objects; no I/O, no `Date.now()` (the caller passes "now" and a seed).
 - Reason: this is the most complex part of the app and it needs fast, exhaustive unit and property tests. Keeping it pure also lets us use it from server actions and scripts without changes.
 
@@ -42,3 +42,15 @@ Cancelling a game creates a `RescheduleProposal`. Games only move when a coordin
 ## ADR-6 Deterministic generation
 
 The generator takes an explicit seed, so the same input always produces the same schedule. This makes bugs reproducible and lets tests assert exact outputs where needed.
+
+## ADR-7 Clerk for identity (supersedes the Auth.js part of ADR-1)
+
+Date: 2026-12-13
+
+- **Decision:** use Clerk (`@clerk/nextjs`) for sign-in and sessions instead of Auth.js.
+- **Scope:** Clerk handles identity only. Roles stay in our own `Membership` table, per league, as in ADR-1 and ADR-4. We do not use Clerk Organizations or store roles in Clerk metadata.
+- **Reasons:**
+  - Clerk dev instances work on every Vercel preview URL without registering OAuth callbacks per deploy.
+  - `@clerk/testing` gives Playwright a supported way to sign in for E2E tests.
+  - The Clerk app and keys are already set up in Vercel and `.env.local`.
+- **Consequences:** `src/server/auth.ts` builds `requireUser()`, `requireRole(leagueId, role)` and `requireCaptainOf(teamId)` on top of Clerk's server-side `auth()`, mapping the Clerk user ID to our `User` row. Roles and team IDs are always read from `Membership`, never from the client or from Clerk.

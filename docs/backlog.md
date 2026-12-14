@@ -13,4 +13,4 @@ Acceptance criteria:
 - A coordinator of a different league gets a 403.
 - Integration tests in `tests/integration/` cover the allowed role and each denied role.
 
-Depends on: Auth.js setup and the `Membership` table.
+Depends on: Clerk setup and the `Membership` table.

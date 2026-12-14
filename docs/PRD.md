@@ -96,6 +96,7 @@ US-8 (plain english reschedule) is cut. Prof said there are no SDK tokens for th
 ## Security acceptance criteria (applies to every story)
 
 - Every mutation checks the caller's role and team membership on the server, never only in the UI.
+- Identity and sessions come from Clerk only. Roles come from our per-league `Membership` table, never from Clerk metadata or client input.
 - Input is validated with Zod at the server boundary.
 - Public endpoints never return emails, rosters, or RSVPs.
 - No secrets in the repo; `.env*` is git-ignored and denied to Claude Code.
