@@ -28,7 +28,9 @@ function setup({ signedInAs = null, users = [], memberships = [] }: Fakes = {}) 
       return created;
     },
     membershipsOf: async (userId) =>
-      memberships.filter((m) => m.userId === userId).map(({ userId: _u, ...m }) => m),
+      memberships
+        .filter((m) => m.userId === userId)
+        .map(({ id, leagueId, role, teamId }) => ({ id, leagueId, role, teamId })),
   };
   return { auth: createAuth({ identity, store }), calls, rows };
 }
