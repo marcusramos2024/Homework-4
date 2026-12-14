@@ -1,15 +1,5 @@
-import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
-
-// Pages anyone can open without signing in. Everything else needs a Clerk session.
-// This is only the first gate: every server action and non-public read still checks
-// roles on the server through src/server/auth.ts.
-export const isPublicRoute = createRouteMatcher([
-  "/",
-  "/leagues/:leagueId/schedule",
-  "/leagues/:leagueId/standings",
-  "/sign-in(.*)",
-  "/sign-up(.*)",
-]);
+import { clerkMiddleware } from "@clerk/nextjs/server";
+import { isPublicRoute } from "@/publicRoutes";
 
 export default clerkMiddleware(
   async (auth, req) => {
