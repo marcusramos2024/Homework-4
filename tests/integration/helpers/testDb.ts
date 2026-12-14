@@ -8,7 +8,19 @@ if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 
 const url = process.env.DATABASE_URL_TEST;
 
-if (url && (url === process.env.DATABASE_URL || url === process.env.DATABASE_URL_UNPOOLED)) {
+// Compare host (without Neon's -pooler suffix) and database name, so a different query
+// string or the pooled variant of the app URL can't slip through.
+function target(raw: string | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const u = new URL(raw);
+    return `${u.hostname.replace("-pooler", "")}${u.pathname}`;
+  } catch {
+    return null;
+  }
+}
+const appTargets = [process.env.DATABASE_URL, process.env.DATABASE_URL_UNPOOLED].map(target);
+if (url && appTargets.includes(target(url))) {
   throw new Error("DATABASE_URL_TEST must be a separate test database, not the app database");
 }
 if (!url && process.env.CI) {
