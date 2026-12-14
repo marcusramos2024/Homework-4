@@ -64,6 +64,12 @@ try {
       "package-lock.json is managed by npm; run npm install instead of editing it",
     ],
     [parts.includes(".git"), "files under .git/ are git internals"],
+    [
+      rel.startsWith(".claude/hooks/") ||
+        /^\.claude\/settings[^/]*\.json$/.test(rel) ||
+        rel.startsWith(".githooks/"),
+      "Claude Code hooks, settings and git hooks guard the repo; a human must change them outside Claude Code",
+    ],
   ];
 
   const hit = rules.find(([matches]) => matches);

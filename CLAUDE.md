@@ -49,7 +49,7 @@ Run `npm run typecheck && npm run lint && npm run test` before every commit.
 `gh` is at `/opt/homebrew/bin/gh`; use the full path if `gh` isn't on PATH.
 
 - **Hooks** (`.claude/settings.json`, scripts in `.claude/hooks/`):
-  - `protect-files.mjs` (PreToolUse, Edit/Write/MultiEdit): blocks edits to `.env*`, `prisma/migrations/**`, `package-lock.json` and `.git/`.
+  - `protect-files.mjs` (PreToolUse, Edit/Write/MultiEdit): blocks edits to `.env*`, `prisma/migrations/**`, `package-lock.json`, `.git/`, and the tooling itself (`.claude/hooks/**`, `.claude/settings*.json`, `.githooks/**`), which a human changes outside Claude Code. Matching is case-insensitive and follows symlinks.
   - `format.mjs` (PostToolUse): runs Prettier on the edited file and `eslint --fix` on `.ts`/`.tsx`. Never blocks.
   - `stop-checks.mjs` (Stop): if `src/` or `tests/` changed, runs `typecheck`, `lint` and `test`; if one fails, it forces Claude to make one more attempt. The retry guard (`stop_hook_active`) then lets Claude stop even if checks still fail, so read the final output.
 - **Agents** (`.claude/agents/`):
