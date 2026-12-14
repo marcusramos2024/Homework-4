@@ -1,4 +1,4 @@
-import { membershipFor, type Grant, type Role } from "@/lib/auth/permissions";
+import { captaincyOf, membershipFor, type Grant, type Role } from "@/lib/auth/permissions";
 import { err, ok, type Result } from "@/lib/result";
 
 // Auth helpers built from two ports so the rules can be tested without Clerk or a database:
@@ -33,6 +33,7 @@ export type MemberContext = { user: SessionUser; membership: MembershipRow };
 export type Auth = {
   requireUser(): Promise<Result<SessionUser, AuthError>>;
   requireRole(leagueId: string, role: Role): Promise<Result<MemberContext, AuthError>>;
+  requireCaptainOf(teamId: string): Promise<Result<MemberContext, AuthError>>;
 };
 
 export function createAuth({ identity, store }: { identity: Identity; store: AuthStore }): Auth {
@@ -58,5 +59,13 @@ export function createAuth({ identity, store }: { identity: Identity; store: Aut
     return ok({ user: user.value, membership });
   }
 
-  return { requireUser, requireRole };
+  async function requireCaptainOf(teamId: string): Promise<Result<MemberContext, AuthError>> {
+    const user = await requireUser();
+    if (!user.ok) return user;
+    const membership = captaincyOf(await store.membershipsOf(user.value.id), teamId);
+    if (!membership) return err({ code: "FORBIDDEN" });
+    return ok({ user: user.value, membership });
+  }
+
+  return { requireUser, requireRole, requireCaptainOf };
 }
