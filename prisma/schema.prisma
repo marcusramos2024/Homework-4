@@ -1,0 +1,283 @@
+// Fixture data model. See docs/architecture.md (ADR-3, ADR-4, ADR-5, ADR-7).
+//
+// Conventions:
+// - Instants are stored in UTC (`DateTime`, timestamptz).
+// - Calendar values the scheduler works with stay in the league's local time zone:
+//   `date` is a Postgres DATE and `start` is "HH:MM". `TimeSlot.startsAt` is the same
+//   moment as a UTC instant, used for checks like "has this game started yet".
+// - Several relations use composite keys ([id, leagueId]) so the database itself
+//   refuses to link a team, membership or game to a different league.
+// - Roles live only in Membership. Clerk handles identity; nothing here mirrors
+//   Clerk metadata.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  COORDINATOR
+  CAPTAIN
+  PLAYER
+}
+
+enum GameStatus {
+  SCHEDULED
+  CANCELLED
+  COMPLETED
+}
+
+enum ScoreReportStatus {
+  PENDING // reported by one captain, waiting for the other side
+  CONFIRMED // confirmed by the opposing captain
+  DISPUTED // opposing captain disagreed, waiting for a coordinator
+  RESOLVED // a coordinator decided; final
+}
+
+enum ProposalStatus {
+  PROPOSED
+  APPROVED
+  REJECTED
+}
+
+enum RsvpResponse {
+  YES
+  NO
+  MAYBE
+}
+
+model User {
+  id          String   @id @default(cuid())
+  clerkId     String   @unique
+  email       String?
+  displayName String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  memberships        Membership[]
+  scoreReports       ScoreReport[]        @relation("ScoreReportReporter")
+  scoreConfirmations ScoreReport[]        @relation("ScoreReportConfirmer")
+  scoreResolutions   ScoreReport[]        @relation("ScoreReportResolver")
+  proposalsCreated   RescheduleProposal[] @relation("ProposalCreator")
+  proposalsDecided   RescheduleProposal[] @relation("ProposalDecider")
+  rsvps              Rsvp[]
+}
+
+model League {
+  id            String    @id @default(cuid())
+  name          String
+  sport         String
+  seasonStart   DateTime  @db.Date
+  seasonEnd     DateTime  @db.Date
+  /// IANA zone, e.g. "America/New_York". Local dates and times are in this zone.
+  timeZone      String
+  /// US-2: max blackout dates per team.
+  maxBlackouts  Int       @default(3)
+  /// US-6: minimum players for the sport, for the RSVP warning.
+  minRosterSize Int       @default(5)
+  /// US-7: number of teams seeded into the playoff bracket.
+  playoffTeams  Int       @default(4)
+  /// Set when the coordinator publishes the schedule. Locks blackouts (US-2).
+  publishedAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  divisions   Division[]
+  teams       Team[]
+  venues      Venue[]
+  memberships Membership[]
+  games       Game[]
+}
+
+model Division {
+  id        String   @id @default(cuid())
+  leagueId  String
+  name      String
+  createdAt DateTime @default(now())
+
+  league League @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  teams  Team[]
+  games  Game[]
+
+  @@unique([leagueId, name])
+  @@unique([id, leagueId])
+}
+
+model Team {
+  id         String   @id @default(cuid())
+  leagueId   String
+  divisionId String
+  name       String
+  createdAt  DateTime @default(now())
+
+  league       League        @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  division     Division      @relation(fields: [divisionId, leagueId], references: [id, leagueId], onDelete: Cascade)
+  memberships  Membership[]
+  blackouts    Blackout[]
+  homeGames    Game[]        @relation("HomeTeam")
+  awayGames    Game[]        @relation("AwayTeam")
+  scoreReports ScoreReport[]
+
+  @@unique([divisionId, name])
+  @@unique([id, leagueId])
+  @@index([leagueId])
+}
+
+model Venue {
+  id        String   @id @default(cuid())
+  leagueId  String
+  name      String
+  createdAt DateTime @default(now())
+
+  league League     @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  slots  TimeSlot[]
+
+  @@unique([leagueId, name])
+}
+
+model TimeSlot {
+  id              String   @id @default(cuid())
+  venueId         String
+  /// Local calendar date in the league's time zone.
+  date            DateTime @db.Date
+  /// Local start time "HH:MM" in the league's time zone.
+  start           String   @db.VarChar(5)
+  durationMinutes Int
+  /// The same start as a UTC instant.
+  startsAt        DateTime
+
+  venue         Venue                @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  game          Game?
+  proposalsTo   RescheduleProposal[] @relation("ProposalToSlot")
+  proposalsFrom RescheduleProposal[] @relation("ProposalFromSlot")
+
+  @@unique([venueId, date, start])
+  @@index([venueId, startsAt])
+}
+
+/// A user's role in one league. A user can coordinate one league and captain a
+/// team in another. Captains and players belong to a team in the same league
+/// (enforced by the composite relation); coordinators have no team.
+model Membership {
+  id        String   @id @default(cuid())
+  userId    String
+  leagueId  String
+  role      Role
+  teamId    String?
+  createdAt DateTime @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  league League @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  team   Team?  @relation(fields: [teamId, leagueId], references: [id, leagueId], onDelete: Cascade)
+
+  @@unique([userId, leagueId, role])
+  @@index([leagueId, role])
+  @@index([teamId])
+}
+
+model Blackout {
+  id        String   @id @default(cuid())
+  teamId    String
+  /// Local calendar date in the league's time zone.
+  date      DateTime @db.Date
+  createdAt DateTime @default(now())
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, date])
+}
+
+model Game {
+  id         String     @id @default(cuid())
+  leagueId   String
+  divisionId String
+  homeTeamId String
+  awayTeamId String
+  /// Null when the game has no slot yet (e.g. cancelled, waiting for a proposal).
+  timeSlotId String?    @unique
+  round      Int
+  status     GameStatus @default(SCHEDULED)
+  published  Boolean    @default(false)
+  /// Final score that counts toward standings: only set from a CONFIRMED or RESOLVED report.
+  homeScore  Int?
+  awayScore  Int?
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  league       League               @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  division     Division             @relation(fields: [divisionId, leagueId], references: [id, leagueId], onDelete: Cascade)
+  homeTeam     Team                 @relation("HomeTeam", fields: [homeTeamId, leagueId], references: [id, leagueId], onDelete: Cascade)
+  awayTeam     Team                 @relation("AwayTeam", fields: [awayTeamId, leagueId], references: [id, leagueId], onDelete: Cascade)
+  timeSlot     TimeSlot?            @relation(fields: [timeSlotId], references: [id], onDelete: SetNull)
+  scoreReports ScoreReport[]
+  proposals    RescheduleProposal[]
+  rsvps        Rsvp[]
+
+  @@index([leagueId, published])
+  @@index([homeTeamId])
+  @@index([awayTeamId])
+}
+
+/// US-5: one captain reports, the other confirms or disputes, a coordinator resolves disputes.
+model ScoreReport {
+  id              String            @id @default(cuid())
+  gameId          String
+  reportingTeamId String
+  reportedById    String
+  homeScore       Int
+  awayScore       Int
+  status          ScoreReportStatus @default(PENDING)
+  confirmedById   String?
+  confirmedAt     DateTime?
+  resolvedById    String?
+  resolvedAt      DateTime?
+  note            String?
+  createdAt       DateTime          @default(now())
+
+  game          Game  @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  reportingTeam Team  @relation(fields: [reportingTeamId], references: [id], onDelete: Cascade)
+  reportedBy    User  @relation("ScoreReportReporter", fields: [reportedById], references: [id])
+  confirmedBy   User? @relation("ScoreReportConfirmer", fields: [confirmedById], references: [id])
+  resolvedBy    User? @relation("ScoreReportResolver", fields: [resolvedById], references: [id])
+
+  @@index([gameId, status])
+}
+
+/// US-4 / ADR-5: games only move when a coordinator approves a proposal.
+model RescheduleProposal {
+  id          String         @id @default(cuid())
+  gameId      String
+  fromSlotId  String?
+  toSlotId    String
+  status      ProposalStatus @default(PROPOSED)
+  reason      String?
+  createdById String
+  decidedById String?
+  decidedAt   DateTime?
+  createdAt   DateTime       @default(now())
+
+  game      Game      @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  fromSlot  TimeSlot? @relation("ProposalFromSlot", fields: [fromSlotId], references: [id], onDelete: SetNull)
+  toSlot    TimeSlot  @relation("ProposalToSlot", fields: [toSlotId], references: [id], onDelete: Cascade)
+  createdBy User      @relation("ProposalCreator", fields: [createdById], references: [id])
+  decidedBy User?     @relation("ProposalDecider", fields: [decidedById], references: [id])
+
+  @@index([gameId, status])
+}
+
+model Rsvp {
+  id        String       @id @default(cuid())
+  gameId    String
+  userId    String
+  response  RsvpResponse
+  updatedAt DateTime     @updatedAt
+
+  game Game @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([gameId, userId])
+}
