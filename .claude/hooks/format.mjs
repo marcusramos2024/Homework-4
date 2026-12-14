@@ -45,7 +45,10 @@ try {
         `${path.basename(cmd)}: ${r.status === 0 ? "ok" : `exit ${r.status}`}${out ? `\n${out}` : ""}`,
       );
     };
-    if (!existsSync(abs)) {
+    const rel = path.relative(root, abs);
+    if (rel.startsWith("..") || path.isAbsolute(rel)) {
+      console.log(`format: ${filePath} is outside the repo, skipped`);
+    } else if (!existsSync(abs)) {
       console.log(`format: ${filePath} does not exist, skipped`);
     } else if (!PRETTIER_EXTS.has(ext)) {
       console.log(`format: ${ext || "no extension"} not supported, skipped`);
