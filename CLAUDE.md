@@ -2,7 +2,7 @@
 
 Intramural league scheduling for university rec programs. Coordinators build leagues and publish schedules, captains manage teams and report scores, players RSVP, and the public sees schedules and standings. Built by Marcus Ramos and Theodore Pei for CS 6983 Project 3.
 
-Status: early. The repo is a Next.js scaffold plus docs; most of the layout below is planned, not built. Check what exists before assuming a file or helper is there.
+Status: early. Built so far: the Prisma schema and first migration, Clerk sign-in, the `require*` auth helpers, league validation and the round-robin generator. Services, pages and the rest of `src/lib` are still to come. Check what exists before assuming a file or helper is there.
 
 Requirements and acceptance criteria: @docs/PRD.md
 Architecture decisions: @docs/architecture.md
@@ -13,7 +13,7 @@ Next.js version notes: @AGENTS.md
 ## Tech stack
 
 - Next.js 16, App Router, React 19, TypeScript (strict)
-- PostgreSQL (Neon) via Prisma
+- PostgreSQL (Neon) via Prisma 7 (`prisma-client` generator, `@prisma/adapter-pg` driver adapter)
 - Clerk (`@clerk/nextjs`) for identity only; roles stored per league in our `Membership` table (ADR-7, no Clerk Organizations)
 - Zod for validation, Tailwind CSS v4 for styling
 - Vitest (unit, integration, property tests with fast-check), Playwright (E2E)
@@ -30,6 +30,9 @@ npm run test:e2e        # Playwright
 npm run typecheck       # next typegen && tsc --noEmit
 npm run lint            # ESLint
 npm run format          # Prettier
+npm run db:migrate      # prisma migrate dev against the Neon dev branch (.env.local)
+npm run db:migrate:test # apply migrations to DATABASE_URL_TEST
+npx prisma studio       # browse the dev database
 ```
 
 Single test: `npx vitest run path/to/file.test.ts -t "test name"`. Single E2E: `npx playwright test tests/e2e/file.spec.ts`.
@@ -45,6 +48,31 @@ CI (`.github/workflows/`): `ci.yml` runs lint + `format:check`, typecheck, test 
 - Next.js 16 and React 19 APIs differ from older versions. Read the relevant guide in `node_modules/next/dist/docs/` before writing Next.js code, and follow deprecation notices.
 - `next.config.ts` enables `cacheComponents` and `partialPrefetching`. Tailwind v4 runs through a Turbopack CSS loader rule.
 - Route types are generated: globals like `LayoutProps<"/">` only exist after `next typegen`, which is why `typecheck` runs it first.
+
+## Data layer
+
+- Schema: `prisma/schema.prisma`. Config: `prisma7.config.ts` (Prisma 7's file name; `prisma.config.ts` is the legacy one). Prisma 7 does not load env files, so the config loads `.env.local` itself.
+- Client is generated to `src/generated/prisma/` (git-ignored) by `postinstall` and `npm run build`. Import from `@/generated/prisma/client`, not `@prisma/client`.
+- One `PrismaClient`: `db` from `src/server/db.ts`. Only `src/server` imports it.
+- Env vars: `DATABASE_URL` (Neon pooled, `-pooler` host) at runtime; `DATABASE_URL_UNPOOLED` (direct) for the CLI and migrations; `DATABASE_URL_TEST` (Neon branch `test`, direct URL) for integration tests. `PRISMA_TARGET=test` points the CLI at the test database.
+- Why `adapter-pg` and not `adapter-neon`: the Neon adapter speaks Neon's WebSocket/HTTP protocol and cannot reach CI's plain Postgres container; `pg` over TCP works for both.
+- Instants are UTC `DateTime`. Local calendar values stay local: `date` columns are Postgres `DATE`, `start` is `"HH:MM"`, and `TimeSlot.startsAt` holds the UTC instant.
+- Composite relations (`[teamId, leagueId]` -> `Team[id, leagueId]` and similar) make the database refuse a membership, team or game that points into another league.
+- New migration: edit the schema, run `npm run db:migrate -- --name <what>`, commit `prisma/migrations/`. CI applies migrations to its container; the production deploy job in `deploy.yml` runs `prisma migrate deploy` before `vercel deploy`. Previews share the dev database and do not migrate.
+- Integration tests use `tests/integration/helpers/testDb.ts`. Each file creates its own rows with a random suffix and deletes them in `afterAll`, so files can run in parallel. Without `DATABASE_URL_TEST` they skip locally and fail in CI.
+
+## Auth
+
+- Clerk handles identity only. `src/proxy.ts` runs `clerkMiddleware()` and calls `auth.protect()` on everything except `/`, `/leagues/:id/schedule`, `/leagues/:id/standings`, `/sign-in` and `/sign-up`. The proxy is a first gate, not authorization.
+- Clerk Core 3 (`@clerk/nextjs` 7): use `<Show when="signed-in">` / `<Show when="signed-out">`; `SignedIn`/`SignedOut`/`Protect` were removed. `Show`, `<SignIn>` and `<SignUp>` read the request, so with `cacheComponents` they must sit inside `<Suspense>` (see `SiteHeader.tsx`, the sign-in page).
+- `src/server/auth.ts` exports `requireUser()`, `requireRole(leagueId, role)` and `requireCaptainOf(teamId)`. Each returns a `Result` with error `UNAUTHENTICATED` or `FORBIDDEN`; return early on `!ok`.
+  ```ts
+  const caller = await requireRole(leagueId, "COORDINATOR");
+  if (!caller.ok) return caller;
+  ```
+- `requireUser()` creates our `User` row the first time a Clerk user shows up and reads it by `clerkId` after that.
+- Roles are exact, not hierarchical: a coordinator is not implicitly a captain. Roles and team IDs come only from `Membership` (via `AuthStore`).
+- Layout: decision rules in `src/lib/auth/permissions.ts` (pure); `createAuth({ identity, store })` in `src/server/authCore.ts` (unit-tested with fakes); Prisma store in `src/server/authStore.ts` (integration-tested); Clerk wiring in `src/server/auth.ts`.
 
 ## Claude Code setup
 
@@ -68,9 +96,14 @@ CI (`.github/workflows/`): `ci.yml` runs lint + `format:check`, typecheck, test 
 ## Project layout
 
 ```
+src/proxy.ts     clerkMiddleware: public vs signed-in routes
 src/app/         routes, pages, server actions. Thin: auth check, validate, call a service.
 src/server/      services and Prisma access. Only layer that touches the DB.
+src/server/db.ts     the single PrismaClient
 src/server/auth.ts   requireUser(), requireRole(leagueId, role), requireCaptainOf(teamId)
+src/generated/prisma/  generated Prisma client (git-ignored)
+src/lib/auth/        pure role and captaincy rules
+src/lib/league/      league input schema and validation
 src/lib/scheduler/   pure scheduling and rescheduling logic
 src/lib/standings/   pure standings, tiebreakers, seeding
 src/components/  UI components

@@ -12,7 +12,7 @@ GitHub Actions runs on every pull request and every push to `main`.
 | Claude review | `.github/workflows/claude-review.yml` | Claude Code reviews the PR diff with C.L.E.A.R. and the security rules in `CLAUDE.md`, and posts one comment.                                                                                                                                                                                  |
 | Deploy        | `.github/workflows/deploy.yml`        | After CI passes: a Vercel preview deploy for PRs (URL posted as a PR comment) and a production deploy for pushes to `main`. Vercel's own git deploys are off in `vercel.json`.                                                                                                                 |
 
-Secrets live in GitHub Actions secrets and Vercel env vars, never in the workflow files: `CLAUDE_CODE_OAUTH_TOKEN`, `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, and (for e2e once Clerk lands) `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`.
+Secrets live in GitHub Actions secrets and Vercel env vars, never in the workflow files: `CLAUDE_CODE_OAUTH_TOKEN`, `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, and (for the e2e build) `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` from the Clerk dev instance.
 
 Run the same checks locally before pushing:
 
@@ -20,6 +20,20 @@ Run the same checks locally before pushing:
 npm run lint && npm run format:check && npm run typecheck && npm run test
 npm run build && CI=1 npm run test:e2e
 ```
+
+## Local setup
+
+`.env.local` (git-ignored) needs:
+
+| Variable                            | What                                                                |
+| ----------------------------------- | ------------------------------------------------------------------- |
+| `DATABASE_URL`                      | Neon dev branch, pooled connection string (host contains `-pooler`) |
+| `DATABASE_URL_UNPOOLED`             | Neon dev branch, direct connection string (used by Prisma migrate)  |
+| `DATABASE_URL_TEST`                 | Neon branch `test`, direct connection string (integration tests)    |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Clerk dev instance                                                  |
+| `CLERK_SECRET_KEY`                  | Clerk dev instance                                                  |
+
+Then `npm install` (generates the Prisma client), `npm run db:migrate:test` once, and `npm run test`.
 
 ## Getting Started
 
