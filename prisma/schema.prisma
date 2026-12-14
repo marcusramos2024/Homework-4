@@ -59,10 +59,12 @@ model User {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  memberships        Membership[]
+  memberships        Membership[]         @relation("MembershipUser")
+  membershipsGranted Membership[]         @relation("MembershipGranter")
   scoreReports       ScoreReport[]        @relation("ScoreReportReporter")
   scoreConfirmations ScoreReport[]        @relation("ScoreReportConfirmer")
   scoreResolutions   ScoreReport[]        @relation("ScoreReportResolver")
+  scoreDisputes      ScoreReport[]        @relation("ScoreReportDisputer")
   proposalsCreated   RescheduleProposal[] @relation("ProposalCreator")
   proposalsDecided   RescheduleProposal[] @relation("ProposalDecider")
   rsvps              Rsvp[]
@@ -167,16 +169,21 @@ model TimeSlot {
 /// team in another. Captains and players belong to a team in the same league
 /// (enforced by the composite relation); coordinators have no team.
 model Membership {
-  id        String   @id @default(cuid())
-  userId    String
-  leagueId  String
-  role      Role
-  teamId    String?
-  createdAt DateTime @default(now())
+  id          String    @id @default(cuid())
+  userId      String
+  leagueId    String
+  role        Role
+  teamId      String?
+  createdAt   DateTime  @default(now())
+  /// Audit trail for role changes (A09): who granted this role and when. Null only for rows
+  /// created before these columns existed.
+  grantedById String?
+  grantedAt   DateTime?
 
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  league League @relation(fields: [leagueId], references: [id], onDelete: Cascade)
-  team   Team?  @relation(fields: [teamId, leagueId], references: [id, leagueId], onDelete: Cascade)
+  user      User   @relation("MembershipUser", fields: [userId], references: [id], onDelete: Cascade)
+  grantedBy User?  @relation("MembershipGranter", fields: [grantedById], references: [id], onDelete: Restrict)
+  league    League @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  team      Team?  @relation(fields: [teamId, leagueId], references: [id, leagueId], onDelete: Cascade)
 
   @@unique([userId, leagueId, role])
   @@index([leagueId, role])
@@ -246,6 +253,9 @@ model ScoreReport {
   confirmedAt     DateTime?
   resolvedById    String?
   resolvedAt      DateTime?
+  /// Audit trail for disputes (A09): the opposing captain who disputed, and when.
+  disputedById    String?
+  disputedAt      DateTime?
   note            String?
   createdAt       DateTime          @default(now())
 
@@ -254,6 +264,7 @@ model ScoreReport {
   reportedBy    User  @relation("ScoreReportReporter", fields: [reportedById], references: [id])
   confirmedBy   User? @relation("ScoreReportConfirmer", fields: [confirmedById], references: [id])
   resolvedBy    User? @relation("ScoreReportResolver", fields: [resolvedById], references: [id])
+  disputedBy    User? @relation("ScoreReportDisputer", fields: [disputedById], references: [id], onDelete: Restrict)
 
   @@index([gameId, status])
 }
