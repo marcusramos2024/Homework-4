@@ -1,0 +1,18 @@
+#!/bin/sh
+# Block commits that contain secrets. Enabled by `npm install` (prepare script sets core.hooksPath).
+# gitleaks >= 8.19: `gitleaks git --pre-commit --staged` replaces the deprecated `gitleaks protect --staged`.
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit: gitleaks is not installed, so the secret scan cannot run." >&2
+  echo "Install it with: brew install gitleaks" >&2
+  exit 1
+fi
+
+gitleaks git --pre-commit --staged --redact --no-banner --verbose
+status=$?
+if [ "$status" -ne 0 ]; then
+  echo "" >&2
+  echo "pre-commit: gitleaks found a possible secret in the staged changes. Commit blocked." >&2
+  echo "Remove it from the staged files (and rotate it if it was real), then commit again." >&2
+  exit 1
+fi

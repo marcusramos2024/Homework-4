@@ -44,6 +44,25 @@ Run `npm run typecheck && npm run lint && npm run test` before every commit.
 - `next.config.ts` enables `cacheComponents` and `partialPrefetching`. Tailwind v4 runs through a Turbopack CSS loader rule.
 - Route types are generated: globals like `LayoutProps<"/">` only exist after `next typegen`, which is why `typecheck` runs it first.
 
+## Claude Code setup
+
+`gh` is at `/opt/homebrew/bin/gh`; use the full path if `gh` isn't on PATH.
+
+- **Hooks** (`.claude/settings.json`, scripts in `.claude/hooks/`):
+  - `protect-files.mjs` (PreToolUse, Edit/Write/MultiEdit): blocks edits to `.env*`, `prisma/migrations/**`, `package-lock.json`, `.git/`, and the tooling itself (`.claude/hooks/**`, `.claude/settings*.json`, `.githooks/**`), which a human changes outside Claude Code. Matching is case-insensitive and follows symlinks. It only covers the Edit/Write/MultiEdit tools, not Bash; reads and edits of `.env` are also blocked by the `permissions.deny` list in `.claude/settings.json`.
+  - `format.mjs` (PostToolUse): runs Prettier on the edited file and `eslint --fix` on `.ts`/`.tsx`. Never blocks.
+  - `stop-checks.mjs` (Stop): if `src/` or `tests/` changed, runs `typecheck`, `lint` and `test`; if one fails, it forces Claude to make one more attempt. The retry guard (`stop_hook_active`) then lets Claude stop even if checks still fail, so read the final output.
+- **Agents** (`.claude/agents/`):
+  - `security-reviewer`: read-only review of the branch diff vs `main` against the Security section here and the PRD security criteria.
+  - `pr-reviewer`: C.L.E.A.R. review of a PR by number, posted with `gh pr comment`. Run it in a separate session from the one that wrote the code. Never edits code.
+- **Skills** (`.claude/skills/`, user-invoked only):
+  - `/fix-issue <n>`: TDD fix for an issue (red, green, checks).
+  - `/create-pr <n>`: runs checks, pushes, opens a PR with `Closes #n` and the AI disclosure.
+- **MCP servers** (`.mcp.json`, no secrets checked in):
+  - `github`: GitHub's remote MCP server. Export `GITHUB_PERSONAL_ACCESS_TOKEN` in your shell before starting Claude.
+  - `playwright`: `@playwright/mcp` for driving a browser.
+- **Secret scanning:** `.githooks/pre-commit` runs `gitleaks git --pre-commit --staged --redact`. `npm install` sets `core.hooksPath` via the `prepare` script. Needs `brew install gitleaks`.
+
 ## Project layout
 
 ```
