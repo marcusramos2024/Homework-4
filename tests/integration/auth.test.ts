@@ -10,7 +10,7 @@ describe.skipIf(!hasTestDb)("auth helpers against the database", () => {
   const clerk = (name: string) => `clerk_${name}_${run}`;
   const leagueIds: string[] = [];
   let signedInAs: string | null = null;
-  const ids = { leagueA: "", leagueB: "", teamA1: "", teamA2: "", teamB1: "" };
+  const ids = { leagueA: "", leagueB: "", divisionA: "", teamA1: "", teamA2: "", teamB1: "" };
 
   const identity: Identity = {
     currentClerkUserId: async () => signedInAs,
@@ -63,6 +63,7 @@ describe.skipIf(!hasTestDb)("auth helpers against the database", () => {
     const b = await league("B");
     ids.leagueA = a.id;
     ids.leagueB = b.id;
+    ids.divisionA = a.divisionId;
     ids.teamA1 = await team(a, "A1");
     ids.teamA2 = await team(a, "A2");
     ids.teamB1 = await team(b, "B1");
@@ -163,6 +164,32 @@ describe.skipIf(!hasTestDb)("auth helpers against the database", () => {
       await expect(
         db.membership.create({
           data: { userId: user.id, leagueId: ids.leagueA, role: "CAPTAIN", teamId: ids.teamB1 },
+        }),
+      ).rejects.toThrow();
+    });
+
+    it("refuses a game placed in another league's time slot", async () => {
+      const venueB = await db.venue.create({ data: { leagueId: ids.leagueB, name: `Gym ${run}` } });
+      const slotB = await db.timeSlot.create({
+        data: {
+          leagueId: ids.leagueB,
+          venueId: venueB.id,
+          date: new Date("2027-01-15"),
+          start: "19:00",
+          durationMinutes: 60,
+          startsAt: new Date("2027-01-16T00:00:00Z"),
+        },
+      });
+      await expect(
+        db.game.create({
+          data: {
+            leagueId: ids.leagueA,
+            divisionId: ids.divisionA,
+            homeTeamId: ids.teamA1,
+            awayTeamId: ids.teamA2,
+            timeSlotId: slotB.id,
+            round: 1,
+          },
         }),
       ).rejects.toThrow();
     });

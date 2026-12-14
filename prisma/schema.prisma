@@ -6,7 +6,8 @@
 //   `date` is a Postgres DATE and `start` is "HH:MM". `TimeSlot.startsAt` is the same
 //   moment as a UTC instant, used for checks like "has this game started yet".
 // - Several relations use composite keys ([id, leagueId]) so the database itself
-//   refuses to link a team, membership or game to a different league.
+//   refuses to link a team, membership, slot, game, score report or proposal to a
+//   different league.
 // - Roles live only in Membership. Clerk handles identity; nothing here mirrors
 //   Clerk metadata.
 
@@ -137,10 +138,12 @@ model Venue {
   slots  TimeSlot[]
 
   @@unique([leagueId, name])
+  @@unique([id, leagueId])
 }
 
 model TimeSlot {
   id              String   @id @default(cuid())
+  leagueId        String
   venueId         String
   /// Local calendar date in the league's time zone.
   date            DateTime @db.Date
@@ -150,12 +153,13 @@ model TimeSlot {
   /// The same start as a UTC instant.
   startsAt        DateTime
 
-  venue         Venue                @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  venue         Venue                @relation(fields: [venueId, leagueId], references: [id, leagueId], onDelete: Cascade)
   game          Game?
   proposalsTo   RescheduleProposal[] @relation("ProposalToSlot")
   proposalsFrom RescheduleProposal[] @relation("ProposalFromSlot")
 
   @@unique([venueId, date, start])
+  @@unique([id, leagueId])
   @@index([venueId, startsAt])
 }
 
@@ -198,7 +202,7 @@ model Game {
   homeTeamId String
   awayTeamId String
   /// Null when the game has no slot yet (e.g. cancelled, waiting for a proposal).
-  timeSlotId String?    @unique
+  timeSlotId String?
   round      Int
   status     GameStatus @default(SCHEDULED)
   published  Boolean    @default(false)
@@ -212,11 +216,15 @@ model Game {
   division     Division             @relation(fields: [divisionId, leagueId], references: [id, leagueId], onDelete: Cascade)
   homeTeam     Team                 @relation("HomeTeam", fields: [homeTeamId, leagueId], references: [id, leagueId], onDelete: Cascade)
   awayTeam     Team                 @relation("AwayTeam", fields: [awayTeamId, leagueId], references: [id, leagueId], onDelete: Cascade)
-  timeSlot     TimeSlot?            @relation(fields: [timeSlotId], references: [id], onDelete: SetNull)
+  /// Restrict: free a slot by moving the game (a proposal) before deleting it.
+  timeSlot     TimeSlot?            @relation(fields: [timeSlotId, leagueId], references: [id, leagueId], onDelete: Restrict)
   scoreReports ScoreReport[]
   proposals    RescheduleProposal[]
   rsvps        Rsvp[]
 
+  @@unique([id, leagueId])
+  /// One game per slot (slot IDs are unique, so this is the same as unique(timeSlotId)).
+  @@unique([timeSlotId, leagueId])
   @@index([leagueId, published])
   @@index([homeTeamId])
   @@index([awayTeamId])
@@ -225,7 +233,10 @@ model Game {
 /// US-5: one captain reports, the other confirms or disputes, a coordinator resolves disputes.
 model ScoreReport {
   id              String            @id @default(cuid())
+  leagueId        String
   gameId          String
+  /// Same league as the game (composite keys). The score service must still check it is
+  /// the game's home or away team.
   reportingTeamId String
   reportedById    String
   homeScore       Int
@@ -238,8 +249,8 @@ model ScoreReport {
   note            String?
   createdAt       DateTime          @default(now())
 
-  game          Game  @relation(fields: [gameId], references: [id], onDelete: Cascade)
-  reportingTeam Team  @relation(fields: [reportingTeamId], references: [id], onDelete: Cascade)
+  game          Game  @relation(fields: [gameId, leagueId], references: [id, leagueId], onDelete: Cascade)
+  reportingTeam Team  @relation(fields: [reportingTeamId, leagueId], references: [id, leagueId], onDelete: Cascade)
   reportedBy    User  @relation("ScoreReportReporter", fields: [reportedById], references: [id])
   confirmedBy   User? @relation("ScoreReportConfirmer", fields: [confirmedById], references: [id])
   resolvedBy    User? @relation("ScoreReportResolver", fields: [resolvedById], references: [id])
@@ -250,6 +261,7 @@ model ScoreReport {
 /// US-4 / ADR-5: games only move when a coordinator approves a proposal.
 model RescheduleProposal {
   id          String         @id @default(cuid())
+  leagueId    String
   gameId      String
   fromSlotId  String?
   toSlotId    String
@@ -260,9 +272,9 @@ model RescheduleProposal {
   decidedAt   DateTime?
   createdAt   DateTime       @default(now())
 
-  game      Game      @relation(fields: [gameId], references: [id], onDelete: Cascade)
-  fromSlot  TimeSlot? @relation("ProposalFromSlot", fields: [fromSlotId], references: [id], onDelete: SetNull)
-  toSlot    TimeSlot  @relation("ProposalToSlot", fields: [toSlotId], references: [id], onDelete: Cascade)
+  game      Game      @relation(fields: [gameId, leagueId], references: [id, leagueId], onDelete: Cascade)
+  fromSlot  TimeSlot? @relation("ProposalFromSlot", fields: [fromSlotId, leagueId], references: [id, leagueId], onDelete: Restrict)
+  toSlot    TimeSlot  @relation("ProposalToSlot", fields: [toSlotId, leagueId], references: [id, leagueId], onDelete: Cascade)
   createdBy User      @relation("ProposalCreator", fields: [createdById], references: [id])
   decidedBy User?     @relation("ProposalDecider", fields: [decidedById], references: [id])
 
