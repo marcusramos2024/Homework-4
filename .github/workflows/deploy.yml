@@ -101,6 +101,8 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm install --global vercel@69.1.0
+      # install before `vercel pull` writes production secrets to disk, so install scripts never see them
+      - run: npm ci
       - name: Pull production env
         run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
         env:
@@ -109,10 +111,9 @@ jobs:
         run: vercel build --prod --token="$VERCEL_TOKEN"
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-      # apply pending migrations to the production database before the new code goes live.
-      # the build already ran `prisma generate` (npm run build). DATABASE_URL_UNPOOLED comes
-      # from the production env that `vercel pull` wrote; migrations need the direct url.
-      - run: npm ci
+      # apply pending migrations to the production database before the new code goes live
+      # (migrations must be additive, see CLAUDE.md). DATABASE_URL_UNPOOLED comes from the
+      # production env that `vercel pull` wrote; migrations need the direct url.
       - name: Migrate production database
         run: node --env-file=.vercel/.env.production.local node_modules/prisma/build/index.js migrate deploy
       - name: Deploy
