@@ -9,3 +9,7 @@
 - PR body: `Closes #N`, What, How to test, Checks, AI disclosure (tool + model, % AI-generated, what the human reviewed)
 - never claims a human review that didnt happen; leaves a placeholder instead
 - ends by telling you to run the `pr-reviewer` agent in a separate session
+
+## v1.1 (2026-12-13)
+
+- PR title goes in single quotes so issue text with `$(...)` or backticks can't run in the shell (security review on #17)

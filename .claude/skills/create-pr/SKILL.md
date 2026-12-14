@@ -21,8 +21,8 @@ go by CLAUDE.md for conventions / commands / commit style. gh is at `/opt/homebr
 4. `git log --oneline main..HEAD` and `git diff --stat main...HEAD` so you know what actually goes in the PR
 5. push: `git push -u origin HEAD`. never force push
 6. write the body to a temp file outside the repo (`mktemp`) using the template below, then
-   `gh pr create --base main --head <branch> --title "<type>: <short lowercase summary>" --body-file <file>`
-   title follows Conventional Commits like the commits do
+   `gh pr create --base main --head <branch> --title '<type>: <short lowercase summary>' --body-file <file>`
+   title follows Conventional Commits like the commits do. keep the title in single quotes so `$(...)` or backticks from issue text are never expanded by the shell; if the title itself has a `'`, write it to a temp file and pass `--title "$(cat <file>)"`
 7. tell me the PR URL, then tell me to open a **separate** claude code session and run the pr-reviewer agent on it (e.g. "use the pr-reviewer agent on PR <n>"), so the review isnt done by the same session that wrote the code
 
 ## body template
