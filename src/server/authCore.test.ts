@@ -148,3 +148,53 @@ describe("requireRole", () => {
     });
   });
 });
+
+describe("requireCaptainOf", () => {
+  const forbidden = { ok: false, error: { code: "FORBIDDEN" } };
+
+  it("allows the captain of the team and returns the membership", async () => {
+    const { auth } = setup({
+      signedInAs: alice.clerkId,
+      users: [alice],
+      memberships: [captainOfA1],
+    });
+    expect(await auth.requireCaptainOf("team-a1")).toEqual({
+      ok: true,
+      value: {
+        user: alice,
+        membership: { id: "m2", leagueId: "league-a", role: "CAPTAIN", teamId: "team-a1" },
+      },
+    });
+  });
+
+  it("rejects a signed-out caller", async () => {
+    const { auth } = setup({ signedInAs: null });
+    expect(await auth.requireCaptainOf("team-a1")).toEqual({
+      ok: false,
+      error: { code: "UNAUTHENTICATED" },
+    });
+  });
+
+  it("rejects a captain of another team", async () => {
+    const { auth } = setup({
+      signedInAs: alice.clerkId,
+      users: [alice],
+      memberships: [captainOfB1],
+    });
+    expect(await auth.requireCaptainOf("team-a1")).toEqual(forbidden);
+  });
+
+  it("rejects a player on the same team", async () => {
+    const { auth } = setup({
+      signedInAs: alice.clerkId,
+      users: [alice],
+      memberships: [playerOfA1],
+    });
+    expect(await auth.requireCaptainOf("team-a1")).toEqual(forbidden);
+  });
+
+  it("rejects a coordinator of the team's league", async () => {
+    const { auth } = setup({ signedInAs: alice.clerkId, users: [alice], memberships: [coordOfA] });
+    expect(await auth.requireCaptainOf("team-a1")).toEqual(forbidden);
+  });
+});
