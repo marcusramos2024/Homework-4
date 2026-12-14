@@ -37,7 +37,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-      - run: npm install --global vercel@latest
+      - run: npm install --global vercel@69.1.0
       - name: Pull preview env
         run: >-
           vercel pull --yes --environment=preview
@@ -64,7 +64,7 @@ jobs:
           SHA: ${{ github.event.workflow_run.head_sha }}
           URL: ${{ steps.deploy.outputs.url }}
         run: |
-          pr=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[0].number')
+          pr=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '[.[] | select(.state == "open")][0].number // empty')
           if [ -z "$pr" ]; then echo "no open PR for $SHA"; exit 0; fi
           marker="<!-- vercel-preview -->"
           body="$marker
@@ -95,7 +95,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-      - run: npm install --global vercel@latest
+      - run: npm install --global vercel@69.1.0
       - name: Pull production env
         run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
         env:
