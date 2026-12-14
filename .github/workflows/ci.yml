@@ -41,6 +41,24 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    services:
+      # throwaway database for tests/integration; never a Neon branch
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: fixture_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fixture -d fixture_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # local container credentials, not a secret
+      DATABASE_URL_TEST: postgresql://fixture:fixture@localhost:5432/fixture_test
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -48,6 +66,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm ci
+      - run: npm run db:migrate:test
       - run: npm run test:coverage
       - uses: actions/upload-artifact@v5
         if: ${{ !cancelled() }}
@@ -60,7 +79,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      # empty until the secrets are added for #8 (clerk auth); nothing reads them yet
+      # clerk dev instance keys; the build prerenders pages inside ClerkProvider, which needs the publishable key
       NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
       CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
     steps:
