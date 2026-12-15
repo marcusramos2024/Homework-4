@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import {
   addBlackoutProblems,
@@ -13,7 +14,8 @@ import { lockLeague } from "./leagueLock";
 // US-2 blackout dates. Only the team's captain may read or change them:
 // - The team ID is checked with requireCaptainOf against the caller's Membership rows. For a
 //   removal it comes from the loaded blackout row, never from the client.
-// - Inputs are parsed with Zod after the role check.
+// - IDs and inputs are parsed with Zod before anything else, then the caller must be signed
+//   in before any row is loaded.
 // - The rules (season, limit, duplicates, published) are re-checked inside a transaction
 //   after the league row lock, so two concurrent adds can't pass the limit together and
 //   nothing changes once the schedule is published.
@@ -58,6 +60,13 @@ type Deps = { db: PrismaClient; auth: Pick<Auth, "requireUser" | "requireCaptain
 const toDbDate = (date: DateString): Date => new Date(`${date}T00:00:00.000Z`);
 const fromDbDate = (date: Date): DateString => date.toISOString().slice(0, 10);
 
+const idSchema = z.string().trim().min(1).max(64);
+
+/** The first Zod issue as a typed INVALID_INPUT error. */
+function invalidInput(error: z.ZodError): Result<never, BlackoutServiceError> {
+  return err({ code: "INVALID_INPUT", message: error.issues[0]?.message ?? "invalid input" });
+}
+
 /** Sentinel thrown to roll a transaction back with a typed error. */
 class Abort {
   constructor(readonly error: BlackoutServiceError) {}
@@ -70,12 +79,6 @@ function rejected(problems: BlackoutProblem[]): BlackoutServiceError {
 }
 
 export function createBlackoutService({ db, auth }: Deps): BlackoutService {
-  /** The answer for a row that doesn't exist: the same as for another team's row. */
-  async function missingRow(): ServiceResult<never> {
-    const user = await auth.requireUser();
-    return user.ok ? err({ code: "FORBIDDEN" }) : user;
-  }
-
   async function inTransaction<T>(
     work: (tx: Prisma.TransactionClient) => Promise<T>,
   ): ServiceResult<T> {
@@ -88,23 +91,24 @@ export function createBlackoutService({ db, auth }: Deps): BlackoutService {
   }
 
   return {
-    async addBlackout(teamId, input) {
+    async addBlackout(rawTeamId, input) {
+      const teamId = idSchema.safeParse(rawTeamId);
+      if (!teamId.success) return invalidInput(teamId.error);
+      const parsed = blackoutInputSchema.safeParse(input);
+      if (!parsed.success) return invalidInput(parsed.error);
+      const { date } = parsed.data;
+
+      // Signed out: refuse before touching the team table.
+      const user = await auth.requireUser();
+      if (!user.ok) return user;
       const team = await db.team.findUnique({
-        where: { id: teamId },
+        where: { id: teamId.data },
         select: { id: true, leagueId: true },
       });
-      if (!team) return missingRow();
+      // A missing team is answered like someone else's team.
+      if (!team) return err({ code: "FORBIDDEN" });
       const caller = await auth.requireCaptainOf(team.id);
       if (!caller.ok) return caller;
-
-      const parsed = blackoutInputSchema.safeParse(input);
-      if (!parsed.success) {
-        return err({
-          code: "INVALID_INPUT",
-          message: parsed.error.issues[0]?.message ?? "invalid input",
-        });
-      }
-      const { date } = parsed.data;
 
       const saved = await inTransaction(async (tx) => {
         const locked = await lockLeague(tx, team.leagueId);
@@ -144,12 +148,18 @@ export function createBlackoutService({ db, auth }: Deps): BlackoutService {
       return saved;
     },
 
-    async removeBlackout(blackoutId) {
+    async removeBlackout(rawBlackoutId) {
+      const blackoutId = idSchema.safeParse(rawBlackoutId);
+      if (!blackoutId.success) return invalidInput(blackoutId.error);
+
+      const user = await auth.requireUser();
+      if (!user.ok) return user;
       const blackout = await db.blackout.findUnique({
-        where: { id: blackoutId },
+        where: { id: blackoutId.data },
         select: { id: true, teamId: true, team: { select: { leagueId: true } } },
       });
-      if (!blackout) return missingRow();
+      // A missing blackout is answered like someone else's.
+      if (!blackout) return err({ code: "FORBIDDEN" });
       // The team comes from the loaded row, not from the client.
       const caller = await auth.requireCaptainOf(blackout.teamId);
       if (!caller.ok) return caller;
@@ -165,7 +175,10 @@ export function createBlackoutService({ db, auth }: Deps): BlackoutService {
       });
     },
 
-    async getTeamBlackouts(teamId) {
+    async getTeamBlackouts(rawTeamId) {
+      const parsedId = idSchema.safeParse(rawTeamId);
+      if (!parsedId.success) return invalidInput(parsedId.error);
+      const teamId = parsedId.data;
       // requireCaptainOf only matches the caller's own captain memberships, so an unknown
       // team ID is refused the same way as someone else's team.
       const caller = await auth.requireCaptainOf(teamId);
