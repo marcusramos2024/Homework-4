@@ -84,6 +84,7 @@ export function suggestReschedule(input: RescheduleInput): Result<Move[], Resche
   const brokenRule = (team: string, day: number): ScheduleConstraint | null => {
     const teamDays = days.get(team) ?? [];
     if (teamDays.includes(day)) return "ONE_GAME_PER_DAY";
+    if (teamDays.includes(day - 1) || teamDays.includes(day + 1)) return "NO_CONSECUTIVE_DAYS";
     return null;
   };
 
