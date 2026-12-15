@@ -9,7 +9,7 @@ export default function Forbidden() {
         You don&apos;t have access to this page
       </h1>
       <p className="text-zinc-600 dark:text-zinc-400">
-        Only the league&apos;s coordinators can manage it.
+        Only the league&apos;s coordinators, or the team&apos;s captain, can open it.
       </p>
       <Link href="/dashboard" className="text-sm font-medium underline underline-offset-4">
         Back to your leagues
