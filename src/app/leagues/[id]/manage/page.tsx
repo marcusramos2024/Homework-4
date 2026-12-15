@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { forbidden, redirect } from "next/navigation";
 import { Suspense } from "react";
+import { Disputes } from "@/components/Disputes";
 import { ScheduleActions } from "@/components/ScheduleActions";
 import { leagues } from "@/server/leagues";
 import { DivisionsSection, LeagueDetailsSection, VenuesSection } from "./sections";
@@ -48,6 +49,8 @@ async function ManageLeague({ params }: { params: Promise<{ id: string }> }) {
         </h2>
         <ScheduleActions leagueId={league.id} published={league.published} />
       </section>
+
+      {league.published && <Disputes leagueId={league.id} />}
     </div>
   );
 }
