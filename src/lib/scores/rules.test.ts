@@ -8,6 +8,7 @@ import {
   checkScore,
   countedScore,
   MAX_SCORE,
+  nextAction,
   reportingSide,
   type ReportStatus,
 } from "./rules";
@@ -193,4 +194,57 @@ describe("checkNoOpenReport", () => {
       error: { code: "REPORT_EXISTS", status },
     });
   });
+});
+
+describe("nextAction", () => {
+  const startsAt = new Date("2027-01-04T00:00:00Z");
+  const after = new Date("2027-01-04T02:00:00Z");
+  const played = { ...game, published: true, status: "SCHEDULED" as const, startsAt };
+  const pending = { reportingTeamId: "home", status: "PENDING" as const };
+
+  it("offers a report to either captain once the game has started", () => {
+    expect(nextAction({ game: played, report: null, captainOf: "home", now: after })).toBe(
+      "REPORT",
+    );
+    expect(nextAction({ game: played, report: null, captainOf: "away", now: after })).toBe(
+      "REPORT",
+    );
+  });
+
+  it("offers nothing before the game starts", () => {
+    expect(nextAction({ game: played, report: null, captainOf: "home", now: startsAt })).toBe(
+      "REPORT",
+    );
+    expect(
+      nextAction({
+        game: played,
+        report: null,
+        captainOf: "home",
+        now: new Date("2027-01-03T00:00:00Z"),
+      }),
+    ).toBe("NONE");
+  });
+
+  it("offers nothing to a player or a captain of another team", () => {
+    expect(nextAction({ game: played, report: null, captainOf: null, now: after })).toBe("NONE");
+    expect(nextAction({ game: played, report: null, captainOf: "other", now: after })).toBe("NONE");
+  });
+
+  it("asks the opposing captain to confirm or dispute, and the reporter to wait", () => {
+    expect(nextAction({ game: played, report: pending, captainOf: "away", now: after })).toBe(
+      "RESPOND",
+    );
+    expect(nextAction({ game: played, report: pending, captainOf: "home", now: after })).toBe(
+      "NONE",
+    );
+  });
+
+  it.each(["CONFIRMED", "DISPUTED", "RESOLVED"] as const)(
+    "offers nothing once a report is %s",
+    (status) => {
+      const report = { ...pending, status };
+      expect(nextAction({ game: played, report, captainOf: "away", now: after })).toBe("NONE");
+      expect(nextAction({ game: played, report, captainOf: "home", now: after })).toBe("NONE");
+    },
+  );
 });

@@ -101,3 +101,19 @@ export function checkNoOpenReport(existing: readonly ReportStatus[]): Result<voi
   const [status] = existing;
   return status === undefined ? ok(undefined) : err({ code: "REPORT_EXISTS", status });
 }
+
+export type NextAction = "REPORT" | "RESPOND" | "NONE";
+
+/**
+ * What a caller can do with one game's score, for the UI. `captainOf` is the team the caller
+ * captains (from their membership), or null for anyone else. The services enforce the same
+ * rules again on every write.
+ */
+export function nextAction(_input: {
+  game: TeamsOfGame & GameTiming;
+  report: { reportingTeamId: string; status: ReportStatus } | null;
+  captainOf: string | null;
+  now: Date;
+}): NextAction {
+  throw new Error("not implemented");
+}
