@@ -216,3 +216,73 @@ describe("assignSlots determinism", () => {
     expect(new Set(venuesBySeed).size).toBeGreaterThan(1);
   });
 });
+
+describe("assignSlots when no valid schedule exists", () => {
+  function failure(input: AssignInput) {
+    const result = assignSlots(input);
+    if (result.ok) throw new Error("expected NO_VALID_SCHEDULE, got a schedule");
+    expect(result).not.toHaveProperty("value");
+    expect(result.error.code).toBe("NO_VALID_SCHEDULE");
+    return result.error;
+  }
+
+  it("reports ENOUGH_SLOTS when there are fewer slots than games", () => {
+    const error = failure({
+      divisions: [division("d1", teams(4))],
+      venues: [venue("v1", [1, 3, 5])],
+      seed: SEED,
+    });
+    expect(error.unsatisfied).toEqual(["ENOUGH_SLOTS"]);
+  });
+
+  it("reports NO_BLACKOUT_DATES and the game it could not place", () => {
+    const error = failure({
+      divisions: [division("d1", ["a", "b"])],
+      venues: [venue("v1", [1])],
+      blackouts: { a: [jan(1)] },
+      seed: SEED,
+    });
+    expect(error.unsatisfied).toEqual(["NO_BLACKOUT_DATES"]);
+    expect(error.unplaced).toMatchObject({ divisionId: "d1", round: 1 });
+  });
+
+  it("reports NO_CONSECUTIVE_DAYS when the only days are back to back", () => {
+    const error = failure({
+      divisions: [division("d1", teams(3))],
+      venues: [venue("v1", [1, 2], ["18:00", "19:00", "20:00"])],
+      seed: SEED,
+    });
+    expect(error.unsatisfied).toContain("NO_CONSECUTIVE_DAYS");
+    expect(error.unsatisfied).not.toContain("NO_BLACKOUT_DATES");
+  });
+
+  it("reports ONE_GAME_PER_DAY when every slot is on one day", () => {
+    const error = failure({
+      divisions: [division("d1", teams(3))],
+      venues: [venue("v1", [1], ["18:00", "19:00", "20:00"])],
+      seed: SEED,
+    });
+    expect(error.unsatisfied).toContain("ONE_GAME_PER_DAY");
+  });
+
+  it("reports LATE_SLOT_BALANCE when the late slots can't be spread evenly", () => {
+    // 4 teams on 3 days: every team plays once a day, so each day holds one of the three
+    // round robin matchings, and any choice of one late game per day leaves a 2-game gap.
+    const error = failure({
+      divisions: [division("d1", teams(4))],
+      venues: [venue("v1", [1, 3, 5], ["19:00", "21:00"])],
+      seed: SEED,
+    });
+    expect(error.unsatisfied).toEqual(["LATE_SLOT_BALANCE"]);
+  });
+
+  it("stops at the step limit and says so instead of returning part of a schedule", () => {
+    const error = failure({
+      divisions: [division("d1", teams(6))],
+      venues: [venue("v1", ALTERNATE_DAYS, ["18:00", "19:00", "20:00"])],
+      seed: SEED,
+      maxSteps: 3,
+    });
+    expect(error.searchLimitReached).toBe(true);
+  });
+});
