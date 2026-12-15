@@ -25,5 +25,8 @@ export function addBlackoutProblems(state: BlackoutState, date: DateString): Bla
   if (date < state.season.start || date > state.season.end) {
     problems.push({ code: "BLACKOUT_OUTSIDE_SEASON", date, season: state.season });
   }
+  if (state.existing.length >= state.maxBlackouts) {
+    problems.push({ code: "BLACKOUT_LIMIT", max: state.maxBlackouts });
+  }
   return problems;
 }
