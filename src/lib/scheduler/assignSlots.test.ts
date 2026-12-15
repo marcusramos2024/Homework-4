@@ -185,3 +185,29 @@ describe("assignSlots", () => {
     }
   });
 });
+
+describe("assignSlots determinism", () => {
+  const input = (seed: number): AssignInput => ({
+    divisions: [division("d1", teams(5))],
+    venues: [
+      venue("v1", ALTERNATE_DAYS, ["19:00", "21:00"]),
+      venue("v2", ALTERNATE_DAYS, ["19:00", "21:00"]),
+    ],
+    blackouts: { t1: [jan(3)] },
+    seed,
+  });
+
+  it("generates the same schedule for the same input and seed", () => {
+    expect(assignSlots(input(42))).toEqual(assignSlots(input(42)));
+  });
+
+  it("uses the seed to choose between equally good slots", () => {
+    const venuesBySeed = [1, 2, 3, 4, 5, 6, 7, 8].map((seed) =>
+      scheduled(input(seed))
+        .games.map((g) => g.venueId)
+        .join(","),
+    );
+    expect(new Set(venuesBySeed).size).toBeGreaterThan(1);
+  });
+});
+
