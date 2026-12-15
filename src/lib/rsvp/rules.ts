@@ -1,5 +1,6 @@
 import type { Grant } from "@/lib/auth/permissions";
 import { err, ok, type Result } from "@/lib/result";
+import type { GameTiming } from "@/lib/scores/rules";
 
 // Pure RSVP rules (US-6). No I/O and no clock: the caller passes memberships and "now".
 //
@@ -27,4 +28,23 @@ export function rsvpTeam(game: GameTeams, grants: readonly Grant[]): Result<stri
       (g.teamId === game.homeTeamId || g.teamId === game.awayTeamId),
   );
   return grant?.teamId ? ok(grant.teamId) : err({ code: "NOT_ON_TEAM" });
+}
+
+export type RsvpClosed = {
+  code: "RSVP_CLOSED";
+  reason: "NOT_PUBLISHED" | "CANCELLED" | "COMPLETED" | "NO_SLOT" | "STARTED";
+};
+
+/**
+ * RSVPs are open for a published, SCHEDULED game with a time slot, until it starts
+ * (`now < startsAt`). A response can be changed as often as needed inside that window.
+ */
+export function checkRsvpOpen(game: GameTiming, now: Date): Result<void, RsvpClosed> {
+  const no = (reason: RsvpClosed["reason"]) => err({ code: "RSVP_CLOSED" as const, reason });
+  if (!game.published) return no("NOT_PUBLISHED");
+  if (game.status === "CANCELLED") return no("CANCELLED");
+  if (game.status === "COMPLETED") return no("COMPLETED");
+  if (game.startsAt === null) return no("NO_SLOT");
+  if (now.getTime() >= game.startsAt.getTime()) return no("STARTED");
+  return ok(undefined);
 }
