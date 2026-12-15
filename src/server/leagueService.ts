@@ -18,8 +18,14 @@ import { lockLeague } from "./leagueLock";
 // - Everything else loads the target row, takes the league ID from that row (never from
 //   the caller) and requires COORDINATOR in that league.
 // Inputs are `unknown` and parsed with Zod here, after the role check.
+// Every setup write runs in editLocked: under the league row lock, and only while the league
+// is unpublished, so an edit can't race with publish or change a published season.
 
-export type LeagueServiceError = AuthError | { code: "INVALID"; problems: LeagueError[] };
+export type LeagueServiceError =
+  | AuthError
+  | { code: "INVALID"; problems: LeagueError[] }
+  /** The schedule is published: setup is frozen so the season can't drift from it (#24). */
+  | { code: "LEAGUE_PUBLISHED" };
 
 type ServiceResult<T> = Promise<Result<T, LeagueServiceError>>;
 type Created = { id: string };
@@ -91,6 +97,11 @@ type NamedKind = "division" | "team" | "venue";
 const duplicateName = (kind: NamedKind, name: string): Result<never, LeagueServiceError> =>
   invalid([{ code: "DUPLICATE_NAME", kind, name }]);
 
+/** Sentinel thrown to roll a transaction back with a typed error. */
+class Abort {
+  constructor(readonly error: LeagueServiceError) {}
+}
+
 /** Returned by a name write when the name is taken. */
 const TAKEN = Symbol("taken");
 
@@ -99,6 +110,23 @@ export function createLeagueService({ auth, db }: { auth: Auth; db: PrismaClient
   async function missingRow(): ServiceResult<never> {
     const user = await auth.requireUser();
     return user.ok ? err({ code: "FORBIDDEN" }) : user;
+  }
+
+  /**
+   * Runs `work` in a transaction that holds the league row lock, after checking under that
+   * lock that the league still exists and is not published. Throws Abort otherwise;
+   * asCoordinator turns that into the typed error.
+   */
+  async function editLocked<T>(
+    leagueId: string,
+    work: (tx: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    return db.$transaction(async (tx) => {
+      const locked = await lockLeague(tx, leagueId);
+      if (!locked) throw new Abort({ code: "FORBIDDEN" });
+      if (locked.publishedAt) throw new Abort({ code: "LEAGUE_PUBLISHED" });
+      return work(tx);
+    });
   }
 
   /**
@@ -113,7 +141,12 @@ export function createLeagueService({ auth, db }: { auth: Auth; db: PrismaClient
     if (leagueId === null) return missingRow();
     const caller = await auth.requireRole(leagueId, "COORDINATOR");
     if (!caller.ok) return caller;
-    return action(leagueId, caller.value);
+    try {
+      return await action(leagueId, caller.value);
+    } catch (e) {
+      if (e instanceof Abort) return err(e.error);
+      throw e;
+    }
   }
 
   const leagueOf = {
@@ -165,8 +198,7 @@ export function createLeagueService({ auth, db }: { auth: Auth; db: PrismaClient
     divisionId: string | null,
     name: string,
   ): Promise<Created | typeof TAKEN> {
-    return db.$transaction(async (tx) => {
-      await lockLeague(tx, leagueId);
+    return editLocked(leagueId, async (tx) => {
       const clash = await tx.division.findFirst({
         where: {
           leagueId,
@@ -194,8 +226,7 @@ export function createLeagueService({ auth, db }: { auth: Auth; db: PrismaClient
     const slot = parsed.data;
 
     try {
-      return await db.$transaction(async (tx): ServiceResult<Created> => {
-        await lockLeague(tx, leagueId);
+      return await editLocked(leagueId, async (tx): ServiceResult<Created> => {
         // Checked under the lock: moving a game is a reschedule, which goes through a
         // proposal (ADR-5), never a slot edit.
         if (slotId && (await tx.game.count({ where: { timeSlotId: slotId } })) > 0) {
@@ -299,8 +330,7 @@ export function createLeagueService({ auth, db }: { auth: Auth; db: PrismaClient
         if (!parsed.success) return invalidInput(parsed.error);
         const basics = parsed.data;
 
-        return db.$transaction(async (tx): ServiceResult<Created> => {
-          await lockLeague(tx, leagueId);
+        return editLocked(leagueId, async (tx): ServiceResult<Created> => {
           const current = await tx.league.findUniqueOrThrow({
             where: { id: leagueId },
             select: {
@@ -369,19 +399,23 @@ export function createLeagueService({ auth, db }: { auth: Auth; db: PrismaClient
     async addTeam(divisionId, input) {
       return asCoordinator(await leagueOf.division(divisionId), (leagueId) =>
         writeName(input, "team", (name) =>
-          db.team.create({
-            // leagueId comes from the loaded division, so the team lands in the same league.
-            data: { leagueId, divisionId, name },
-            select: { id: true },
-          }),
+          editLocked(leagueId, (tx) =>
+            tx.team.create({
+              // leagueId comes from the loaded division, so the team lands in the same league.
+              data: { leagueId, divisionId, name },
+              select: { id: true },
+            }),
+          ),
         ),
       );
     },
 
     async renameTeam(teamId, input) {
-      return asCoordinator(await leagueOf.team(teamId), () =>
+      return asCoordinator(await leagueOf.team(teamId), (leagueId) =>
         writeName(input, "team", (name) =>
-          db.team.update({ where: { id: teamId }, data: { name }, select: { id: true } }),
+          editLocked(leagueId, (tx) =>
+            tx.team.update({ where: { id: teamId }, data: { name }, select: { id: true } }),
+          ),
         ),
       );
     },
@@ -389,15 +423,19 @@ export function createLeagueService({ auth, db }: { auth: Auth; db: PrismaClient
     async addVenue(leagueId, input) {
       return asCoordinator(await leagueOf.league(leagueId), () =>
         writeName(input, "venue", (name) =>
-          db.venue.create({ data: { leagueId, name }, select: { id: true } }),
+          editLocked(leagueId, (tx) =>
+            tx.venue.create({ data: { leagueId, name }, select: { id: true } }),
+          ),
         ),
       );
     },
 
     async renameVenue(venueId, input) {
-      return asCoordinator(await leagueOf.venue(venueId), () =>
+      return asCoordinator(await leagueOf.venue(venueId), (leagueId) =>
         writeName(input, "venue", (name) =>
-          db.venue.update({ where: { id: venueId }, data: { name }, select: { id: true } }),
+          editLocked(leagueId, (tx) =>
+            tx.venue.update({ where: { id: venueId }, data: { name }, select: { id: true } }),
+          ),
         ),
       );
     },
