@@ -21,6 +21,8 @@ describe.skipIf(!hasTestDb)("schedule generation and publishing against the data
     big: "",
     drift: "",
     stale: "",
+    grow: "",
+    growDivision: "",
     captainTeam: "",
     driftTeam: "",
     staleTeams: [] as string[],
@@ -32,14 +34,14 @@ describe.skipIf(!hasTestDb)("schedule generation and publishing against the data
     currentClerkUserId: async () => signedInAs,
     profile: async (clerkId) => ({ email: `${clerkId}@example.edu`, displayName: clerkId }),
   };
-  const as = (name: string | null, afterSearch?: () => Promise<void>) => {
+  const as = (name: string | null, testOnlyAfterSearch?: () => Promise<void>) => {
     signedInAs = name === null ? null : clerk(name);
     return createScheduleService({
       db,
       auth: createAuth({ identity, store: prismaAuthStore(db) }),
       now: () => NOW,
       log: (entry) => logs.push(entry),
-      afterSearch,
+      testOnlyAfterSearch,
     });
   };
   const publicRead = () => createPublicRead(db);
@@ -130,6 +132,19 @@ describe.skipIf(!hasTestDb)("schedule generation and publishing against the data
     const stale = await league("Stale", { teams: 4, days: 6 });
     ids.stale = stale.id;
     ids.staleTeams = stale.teamIds;
+    const grow = await league("Grow", { teams: 4, days: 6 });
+    ids.grow = grow.id;
+    ids.growDivision = (
+      await db.team.findUniqueOrThrow({ where: { id: grow.teamIds[0] } })
+    ).divisionId;
+    // A second division with one team: nothing to play, so generation notes and skips it.
+    await db.division.create({
+      data: {
+        leagueId: grow.id,
+        name: "Solo",
+        teams: { create: { leagueId: grow.id, name: "Lone" } },
+      },
+    });
 
     await member("coordA", ids.leagueA, "COORDINATOR");
     await member("coordA", ids.tight, "COORDINATOR");
@@ -137,6 +152,7 @@ describe.skipIf(!hasTestDb)("schedule generation and publishing against the data
     await member("coordA", ids.big, "COORDINATOR");
     await member("coordA", ids.drift, "COORDINATOR");
     await member("coordA", ids.stale, "COORDINATOR");
+    await member("coordA", ids.grow, "COORDINATOR");
     await member("coordB", ids.leagueB, "COORDINATOR");
     await member("captainA", ids.leagueA, "CAPTAIN", ids.captainTeam);
     await member("playerA", ids.leagueA, "PLAYER", ids.captainTeam);
@@ -258,6 +274,8 @@ describe.skipIf(!hasTestDb)("schedule generation and publishing against the data
     });
   });
 
+  // Tests run in order within this file: publishing league A below relies on the generate
+  // tests above, and the public read tests rely on the publish.
   describe("publishSchedule", () => {
     it.each(["captainA", "playerA", "outsider", "coordB"])(
       "rejects %s with FORBIDDEN and publishes nothing",
@@ -288,6 +306,26 @@ describe.skipIf(!hasTestDb)("schedule generation and publishing against the data
       const league = await db.league.findUniqueOrThrow({ where: { id: ids.stale } });
       expect(league.publishedAt).toBeNull();
       expect(await db.game.count({ where: { leagueId: ids.stale, published: true } })).toBe(0);
+    });
+
+    it("notes divisions with fewer than 2 teams, then refuses to publish after a team is added", async () => {
+      const generated = await as("coordA").generateSchedule({ leagueId: ids.grow });
+      expect(generated).toMatchObject({
+        ok: true,
+        value: { games: 6, skippedDivisions: ["Solo"] },
+      });
+
+      await db.team.create({
+        data: { leagueId: ids.grow, divisionId: ids.growDivision, name: "Latecomer" },
+      });
+      const result = await as("coordA").publishSchedule({ leagueId: ids.grow });
+      expect(result).toEqual({
+        ok: false,
+        error: { code: "STALE_SCHEDULE", problems: ["EVERY_PAIR_ONCE"] },
+      });
+      const league = await db.league.findUniqueOrThrow({ where: { id: ids.grow } });
+      expect(league.publishedAt).toBeNull();
+      expect(await db.game.count({ where: { leagueId: ids.grow, published: true } })).toBe(0);
     });
 
     it("refuses to publish a league with no games", async () => {
