@@ -10,8 +10,11 @@ import {
 // auth.ts and db.ts are imported on first use, not at module load, so `next build` can
 // collect pages that import these actions without DATABASE_URL (as in CI).
 async function service(): Promise<ScheduleService> {
-  const [{ db }, { requireRole }] = await Promise.all([import("./db"), import("./auth")]);
-  return createScheduleService({ db, auth: { requireRole } });
+  const [{ db }, { requireRole, requireUser }] = await Promise.all([
+    import("./db"),
+    import("./auth"),
+  ]);
+  return createScheduleService({ db, auth: { requireRole, requireUser } });
 }
 
 /** Coordinator only: replace the league's unpublished games with a freshly generated season. */

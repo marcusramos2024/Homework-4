@@ -22,7 +22,7 @@ export type PublicSchedule = {
 };
 
 export type PublicRead = {
-  /** The league's published games, or null if there is no such league. */
+  /** The league's published games, or null if there is no such league or it is unpublished. */
   getPublishedSchedule(leagueId: unknown): Promise<PublicSchedule | null>;
 };
 
@@ -58,29 +58,27 @@ export function createPublicRead(db: PrismaClient): PublicRead {
           },
         },
       });
-      if (!league) return null;
+      // An unpublished league is not public at all: not even its name or sport.
+      if (!league || league.publishedAt === null) return null;
 
-      const published = league.publishedAt !== null;
-      const games: PublicGame[] = published
-        ? league.games.map((game) => ({
-            id: game.id,
-            division: game.division.name,
-            round: game.round,
-            date: game.timeSlot ? game.timeSlot.date.toISOString().slice(0, 10) : null,
-            start: game.timeSlot?.start ?? null,
-            venue: game.timeSlot?.venue.name ?? null,
-            homeTeam: game.homeTeam.name,
-            awayTeam: game.awayTeam.name,
-            status: game.status,
-          }))
-        : [];
+      const games: PublicGame[] = league.games.map((game) => ({
+        id: game.id,
+        division: game.division.name,
+        round: game.round,
+        date: game.timeSlot ? game.timeSlot.date.toISOString().slice(0, 10) : null,
+        start: game.timeSlot?.start ?? null,
+        venue: game.timeSlot?.venue.name ?? null,
+        homeTeam: game.homeTeam.name,
+        awayTeam: game.awayTeam.name,
+        status: game.status,
+      }));
       games.sort(
         (a, b) =>
           (a.date ?? "9999").localeCompare(b.date ?? "9999") ||
           (a.start ?? "").localeCompare(b.start ?? "") ||
           (a.venue ?? "").localeCompare(b.venue ?? ""),
       );
-      return { league: { name: league.name, sport: league.sport }, published, games };
+      return { league: { name: league.name, sport: league.sport }, published: true, games };
     },
   };
 }
