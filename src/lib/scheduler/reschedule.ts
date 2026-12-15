@@ -198,7 +198,10 @@ export function suggestReschedule(input: RescheduleInput): Result<Move[], Resche
    */
   const place = (index: number): boolean => {
     if (index === affected.length) {
-      // The date rules were kept slot by slot; late balance is a whole-division rule.
+      // The date rules were kept slot by slot; late balance is a whole-division rule. The
+      // whole-schedule check costs steps in proportion to the schedule's size, so a big league
+      // with many dead ends can't run up an unbounded number of them.
+      steps += Math.floor(input.games.length / 100);
       const introduced = introducedProblems(input, withMoves());
       introduced.forEach((problem) => blockers.add(problem));
       return introduced.length === 0;
