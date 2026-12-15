@@ -105,4 +105,28 @@ describe("suggestReschedule", () => {
       ),
     ).toEqual({ g1: slot("v1", 17).slotId });
   });
+
+  it("keeps late slots balanced: no team ends up 2 or more late games ahead of another", () => {
+    // Late games: a 2, b 1, c 1, d 2.
+    const late = season();
+    late.games = late.games.map((game) =>
+      ["g3", "g4", "g5"].includes(game.id) && game.slot
+        ? { ...game, slot: slot(game.slot.venueId, Number(game.slot.date.slice(8)), "21:00") }
+        : game,
+    );
+
+    // g1 (a-b) in a late slot would leave a on 3 and c on 1.
+    expect(
+      moved({ ...late, freeSlots: [slot("v1", 14, "21:00"), slot("v1", 17, "19:00")] }),
+    ).toEqual({ g1: slot("v1", 17, "19:00").slotId });
+
+    // g3 (a-c) was late; moved to an early slot it would leave c on 0 and d on 2.
+    expect(
+      moved({
+        ...late,
+        affectedGameIds: ["g3"],
+        freeSlots: [slot("v1", 14, "19:00"), slot("v1", 17, "21:00")],
+      }),
+    ).toEqual({ g3: slot("v1", 17, "21:00").slotId });
+  });
 });
