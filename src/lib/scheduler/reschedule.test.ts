@@ -94,4 +94,15 @@ describe("suggestReschedule", () => {
       ),
     ).toEqual({ g1: slot("v1", 14).slotId, g3: slot("v1", 17).slotId });
   });
+
+  it("never puts a game on a team's blackout date", () => {
+    expect(
+      moved(
+        season({
+          freeSlots: [slot("v1", 14), slot("v1", 17)],
+          blackouts: { b: [jan(14)] },
+        }),
+      ),
+    ).toEqual({ g1: slot("v1", 17).slotId });
+  });
 });
