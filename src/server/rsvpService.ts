@@ -190,11 +190,18 @@ export function createRsvpService({ db, auth, now = () => new Date() }: Deps): R
     if (!caller.ok) return caller;
     if (!rsvpTeam(game, caller.value.grants).ok) return err(FORBIDDEN);
     const userId = caller.value.userId;
-    const at = now();
 
     return run(() =>
       db.$transaction(async (tx) => {
         await shareGame(tx, gameId);
+        // Re-check under the lock: the membership may have gone, and the clock is read after
+        // waiting for the lock, so a game that started meanwhile is closed.
+        const grants = await tx.membership.findMany({
+          where: { userId, leagueId: game.leagueId, role: { in: ["CAPTAIN", "PLAYER"] } },
+          select: { leagueId: true, role: true, teamId: true },
+        });
+        if (!rsvpTeam(game, grants).ok) throw new Abort(FORBIDDEN);
+        const at = now();
         const current = await tx.game.findUniqueOrThrow({
           where: { id: gameId },
           select: { published: true, status: true, timeSlot: { select: { startsAt: true } } },
