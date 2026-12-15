@@ -109,11 +109,19 @@ export type NextAction = "REPORT" | "RESPOND" | "NONE";
  * captains (from their membership), or null for anyone else. The services enforce the same
  * rules again on every write.
  */
-export function nextAction(_input: {
+export function nextAction({
+  game,
+  report,
+  captainOf,
+  now,
+}: {
   game: TeamsOfGame & GameTiming;
   report: { reportingTeamId: string; status: ReportStatus } | null;
   captainOf: string | null;
   now: Date;
 }): NextAction {
-  throw new Error("not implemented");
+  if (captainOf === null || !reportingSide(game, captainOf).ok) return "NONE";
+  if (report === null) return checkReportable(game, now).ok ? "REPORT" : "NONE";
+  const canRespond = checkPending(report.status).ok && checkResponder(game, report, captainOf).ok;
+  return canRespond ? "RESPOND" : "NONE";
 }
