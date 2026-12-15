@@ -88,24 +88,32 @@ function isUniqueViolation(e: unknown): boolean {
 const duplicateName = (where: string): Result<never, LeagueServiceError> =>
   invalid([{ code: "INVALID_INPUT", path: "name", message: `that name is already used ${where}` }]);
 
-/** Serializes slot and season writes within one league, so two requests can't both pass the overlap check. */
+/**
+ * Serializes slot and season writes within one league, so two requests can't both pass the
+ * overlap check, and a game can't land on a slot while it is being edited. Any code that
+ * assigns games to slots (the generator, reschedule approvals) must take this lock too.
+ */
 async function lockLeague(tx: Tx, leagueId: string): Promise<void> {
   await tx.$queryRaw`SELECT id FROM "League" WHERE id = ${leagueId} FOR UPDATE`;
 }
 
 export function createLeagueService({ auth, db }: { auth: Auth; db: PrismaClient }): LeagueService {
+  /** The answer for a target row that doesn't exist: the same as for another league's row. */
+  async function missingRow(): ServiceResult<never> {
+    const user = await auth.requireUser();
+    return user.ok ? err({ code: "FORBIDDEN" }) : user;
+  }
+
   /**
    * Runs `action` only if the caller coordinates `leagueId`. A null league ID means the
-   * target row was not found: signed-out callers still get UNAUTHENTICATED.
+   * target row was not found. That is answered like a row in someone else's league
+   * (FORBIDDEN, or UNAUTHENTICATED when signed out), so callers can't probe which IDs exist.
    */
   async function asCoordinator<T>(
     leagueId: string | null,
     action: (leagueId: string, caller: MemberContext) => ServiceResult<T>,
   ): ServiceResult<T> {
-    if (leagueId === null) {
-      const user = await auth.requireUser();
-      return user.ok ? err({ code: "NOT_FOUND" }) : user;
-    }
+    if (leagueId === null) return missingRow();
     const caller = await auth.requireRole(leagueId, "COORDINATOR");
     if (!caller.ok) return caller;
     return action(leagueId, caller.value);
@@ -125,10 +133,6 @@ export function createLeagueService({ auth, db }: { auth: Auth; db: PrismaClient
     },
     async venue(id: string): Promise<string | null> {
       const row = await db.venue.findUnique({ where: { id }, select: { leagueId: true } });
-      return row?.leagueId ?? null;
-    },
-    async slot(id: string): Promise<string | null> {
-      const row = await db.timeSlot.findUnique({ where: { id }, select: { leagueId: true } });
       return row?.leagueId ?? null;
     },
   };
@@ -163,6 +167,17 @@ export function createLeagueService({ auth, db }: { auth: Auth; db: PrismaClient
     try {
       return await db.$transaction(async (tx): ServiceResult<Created> => {
         await lockLeague(tx, leagueId);
+        // Checked under the lock: moving a game is a reschedule, which goes through a
+        // proposal (ADR-5), never a slot edit.
+        if (slotId && (await tx.game.count({ where: { timeSlotId: slotId } })) > 0) {
+          return invalid([
+            {
+              code: "INVALID_INPUT",
+              path: "slot",
+              message: "this slot has a game; reschedule the game instead",
+            },
+          ]);
+        }
         const league = await tx.league.findUniqueOrThrow({
           where: { id: leagueId },
           select: { seasonStart: true, seasonEnd: true, timeZone: true },
@@ -363,22 +378,11 @@ export function createLeagueService({ auth, db }: { auth: Auth; db: PrismaClient
     async updateTimeSlot(slotId, input) {
       const slot = await db.timeSlot.findUnique({
         where: { id: slotId },
-        select: { leagueId: true, venueId: true, game: { select: { id: true } } },
+        select: { leagueId: true, venueId: true },
       });
-      return asCoordinator(slot?.leagueId ?? null, async () => {
-        if (!slot) return err({ code: "NOT_FOUND" });
-        // Moving a game is a reschedule, which goes through a proposal (ADR-5).
-        if (slot.game) {
-          return invalid([
-            {
-              code: "INVALID_INPUT",
-              path: "slot",
-              message: "this slot has a game; reschedule the game instead",
-            },
-          ]);
-        }
-        return saveSlot(slot.leagueId, slot.venueId, slotId, input);
-      });
+      if (!slot) return missingRow();
+      const { venueId } = slot;
+      return asCoordinator(slot.leagueId, (leagueId) => saveSlot(leagueId, venueId, slotId, input));
     },
 
     async listMyLeagues() {
