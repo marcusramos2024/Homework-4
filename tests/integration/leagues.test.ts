@@ -573,4 +573,102 @@ describe.skipIf(!hasTestDb)("league setup service (US-1)", () => {
       expect(await snapshot(ids.leagueA)).toEqual(before);
     });
   });
+
+  describe("once the schedule is published (#24)", () => {
+    type Fixture = {
+      id: string;
+      divisionId: string;
+      teamId: string;
+      venueId: string;
+      slotId: string;
+    };
+    const published = {} as Fixture;
+    const draft = {} as Fixture;
+
+    async function setup(name: string, target: Fixture) {
+      const created = await league(name);
+      const teamId = (
+        await db.team.create({
+          data: { leagueId: created.id, divisionId: created.divisionId, name: "T1" },
+        })
+      ).id;
+      const slotId = (
+        await db.timeSlot.create({
+          data: {
+            leagueId: created.id,
+            venueId: created.venueId,
+            date: new Date("2027-01-20"),
+            start: "19:00",
+            durationMinutes: 60,
+            startsAt: new Date("2027-01-21T00:00:00Z"),
+          },
+        })
+      ).id;
+      Object.assign(target, { ...created, teamId, slotId });
+      await member("coordP", created.id, "COORDINATOR");
+    }
+
+    beforeAll(async () => {
+      await setup("Published", published);
+      await setup("Draft", draft);
+      await db.league.update({
+        where: { id: published.id },
+        data: { publishedAt: new Date("2027-01-10T12:00:00Z") },
+      });
+    });
+
+    const mutations: [string, (s: LeagueService, f: Fixture) => Promise<{ ok: boolean }>][] = [
+      [
+        "updateLeague",
+        (s, f) =>
+          s.updateLeague(f.id, { ...basics, name: `Renamed ${run}`, seasonEnd: "2027-03-27" }),
+      ],
+      [
+        "updateLeague (time zone)",
+        (s, f) =>
+          s.updateLeague(f.id, { ...basics, name: `Zoned ${run}`, timeZone: "America/Chicago" }),
+      ],
+      ["addDivision", (s, f) => s.addDivision(f.id, { name: "Late division" })],
+      ["renameDivision", (s, f) => s.renameDivision(f.divisionId, { name: "Renamed division" })],
+      ["addTeam", (s, f) => s.addTeam(f.divisionId, { name: "Late team" })],
+      ["renameTeam", (s, f) => s.renameTeam(f.teamId, { name: "Renamed team" })],
+      ["addVenue", (s, f) => s.addVenue(f.id, { name: "Late venue" })],
+      ["renameVenue", (s, f) => s.renameVenue(f.venueId, { name: "Renamed venue" })],
+      [
+        "addTimeSlot",
+        (s, f) =>
+          s.addTimeSlot(f.venueId, { date: "2027-01-25", start: "19:00", durationMinutes: 60 }),
+      ],
+      [
+        "updateTimeSlot",
+        (s, f) =>
+          s.updateTimeSlot(f.slotId, { date: "2027-01-26", start: "20:00", durationMinutes: 60 }),
+      ],
+    ];
+
+    it.each(mutations)("refuses %s with LEAGUE_PUBLISHED and saves nothing", async (_, call) => {
+      const before = await snapshot(published.id);
+      expect(await call(as("coordP"), published)).toEqual({
+        ok: false,
+        error: { code: "LEAGUE_PUBLISHED" },
+      });
+      expect(await snapshot(published.id)).toEqual(before);
+    });
+
+    it.each(mutations)("still allows %s before publish", async (_, call) => {
+      expect((await call(as("coordP"), draft)).ok).toBe(true);
+    });
+
+    it("still answers other callers with FORBIDDEN, not LEAGUE_PUBLISHED", async () => {
+      expect(await as("coordA").addTeam(published.divisionId, { name: "Probe" })).toEqual({
+        ok: false,
+        error: { code: "FORBIDDEN" },
+      });
+    });
+
+    it("lets the coordinator read the published league for the manage page", async () => {
+      const result = await as("coordP").getLeagueForManage(published.id);
+      expect(result.ok && result.value.published).toBe(true);
+    });
+  });
 });
