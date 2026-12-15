@@ -97,6 +97,7 @@ export type ReportExists = { code: "REPORT_EXISTS"; status: ReportStatus };
  * dispute (the coordinator decides; a second report would let a captain route around the
  * dispute), or once a score is confirmed or resolved (both final).
  */
-export function checkNoOpenReport(_existing: readonly ReportStatus[]): Result<void, ReportExists> {
-  throw new Error("not implemented");
+export function checkNoOpenReport(existing: readonly ReportStatus[]): Result<void, ReportExists> {
+  const [status] = existing;
+  return status === undefined ? ok(undefined) : err({ code: "REPORT_EXISTS", status });
 }
