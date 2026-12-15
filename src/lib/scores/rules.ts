@@ -67,3 +67,13 @@ export type NotPending = { code: "NOT_PENDING"; status: ReportStatus };
 export function checkPending(status: ReportStatus): Result<void, NotPending> {
   return status === "PENDING" ? ok(undefined) : err({ code: "NOT_PENDING", status });
 }
+
+export type NotResolvable = { code: "FINAL" } | { code: "NOT_DISPUTED"; status: ReportStatus };
+
+/**
+ * A coordinator resolves only a DISPUTED report. RESOLVED is final: the coordinator's
+ * decision can't be changed afterwards, not even by another resolution.
+ */
+export function checkResolvable(_status: ReportStatus): Result<void, NotResolvable> {
+  throw new Error("not implemented");
+}

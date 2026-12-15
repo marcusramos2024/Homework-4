@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   checkPending,
   checkReportable,
+  checkResolvable,
   checkResponder,
   checkScore,
   MAX_SCORE,
@@ -117,4 +118,18 @@ describe("checkPending", () => {
       expect(checkPending(status)).toEqual({ ok: false, error: { code: "NOT_PENDING", status } });
     },
   );
+});
+
+describe("checkResolvable", () => {
+  it("lets the coordinator resolve a disputed report", () => {
+    expect(checkResolvable("DISPUTED")).toEqual({ ok: true, value: undefined });
+  });
+
+  it("treats a resolved report as final", () => {
+    expect(checkResolvable("RESOLVED")).toEqual({ ok: false, error: { code: "FINAL" } });
+  });
+
+  it.each(["PENDING", "CONFIRMED"] as const)("rejects resolving a %s report", (status) => {
+    expect(checkResolvable(status)).toEqual({ ok: false, error: { code: "NOT_DISPUTED", status } });
+  });
 });
