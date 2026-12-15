@@ -4,8 +4,10 @@ import { forbidden, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ActionForm } from "@/components/ActionForm";
 import { Field } from "@/components/Field";
+import { TeamRsvps } from "@/components/TeamRsvps";
 import { TeamScores } from "@/components/TeamScores";
 import { blackouts, type TeamBlackouts } from "@/server/blackouts";
+import { getTeamSchedule } from "@/server/rsvps";
 import { addBlackoutAction, removeBlackoutAction } from "../actions";
 
 export const metadata: Metadata = { title: "Team · Fixture" };
@@ -23,26 +25,29 @@ export default function TeamPage({ params }: PageProps<"/teams/[teamId]">) {
 
 async function Team({ params }: { params: Promise<{ teamId: string }> }) {
   const { teamId } = await params;
-  // Captain-only read: the service checks that the caller captains this team, from our
-  // Membership rows. Everyone else gets the 403 view.
-  const result = await blackouts.getTeamBlackouts(teamId);
+  // Members-only read: the RSVP service checks that the caller captains this team or plays on
+  // it, from our Membership rows. Everyone else (coordinators included) gets the 403 view.
+  const result = await getTeamSchedule(teamId);
   if (!result.ok) {
     if (result.error.code === "UNAUTHENTICATED") redirect("/sign-in");
     forbidden();
   }
-  const team = result.value;
+  const schedule = result.value;
+  const { league } = schedule;
 
   return (
     <div className="flex flex-col gap-10">
       <header className="flex flex-col gap-1">
         <p className="text-sm text-zinc-500">
-          {team.league.name} · {team.league.sport} · {team.league.seasonStart} to{" "}
-          {team.league.seasonEnd}
+          {league.name} · {league.sport} · {league.seasonStart} to {league.seasonEnd}
         </p>
-        <h1 className="text-2xl font-semibold tracking-tight">{team.team.name}</h1>
-        {team.league.published && (
+        <h1 className="text-2xl font-semibold tracking-tight">{schedule.team.name}</h1>
+        <p className="text-sm text-zinc-500">
+          {schedule.viewer === "CAPTAIN" ? "You captain this team." : "You play on this team."}
+        </p>
+        {league.published && (
           <Link
-            href={`/leagues/${team.league.id}/schedule`}
+            href={`/leagues/${league.id}/schedule`}
             className="text-sm font-medium underline underline-offset-4"
           >
             View the league schedule
@@ -50,12 +55,24 @@ async function Team({ params }: { params: Promise<{ teamId: string }> }) {
         )}
       </header>
 
-      <BlackoutsSection team={team} />
+      <TeamRsvps schedule={schedule} />
 
-      {/* Rendered only after the captain check above; it loads and authorizes its own data. */}
+      {/* Captain-only. The blackout service checks the captaincy again on every read and write. */}
+      {schedule.viewer === "CAPTAIN" && (
+        <Suspense fallback={<p className="text-sm text-zinc-500">Loading blackout dates…</p>}>
+          <CaptainBlackouts teamId={teamId} />
+        </Suspense>
+      )}
+
+      {/* Loads and authorizes its own data; only captains get score forms. */}
       <TeamScores teamId={teamId} />
     </div>
   );
+}
+
+async function CaptainBlackouts({ teamId }: { teamId: string }) {
+  const result = await blackouts.getTeamBlackouts(teamId);
+  return result.ok ? <BlackoutsSection team={result.value} /> : null;
 }
 
 function formatDate(date: string): string {
