@@ -73,4 +73,23 @@ describe("assignSlots", () => {
       expect(game.slotId).toBe(`${game.venueId}-${game.date}-${game.start}`);
     }
   });
+
+  it("gives exactly one bye per round and one bye per team with an odd team count", () => {
+    const schedule = scheduled({
+      divisions: [division("d1", teams(5))],
+      venues: [venue("v1", ALTERNATE_DAYS, ["18:00", "19:00"])],
+      seed: SEED,
+    });
+
+    const rounds = [1, 2, 3, 4, 5];
+    for (const round of rounds) {
+      const byes = schedule.byes.filter((b) => b.divisionId === "d1" && b.round === round);
+      expect(byes).toHaveLength(1);
+      const playing = schedule.games
+        .filter((g) => g.round === round)
+        .flatMap((g) => [g.homeTeamId, g.awayTeamId]);
+      expect(playing).not.toContain(byes[0].teamId);
+    }
+    expect(schedule.byes.map((b) => b.teamId).sort()).toEqual(teams(5));
+  });
 });
