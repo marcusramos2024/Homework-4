@@ -401,6 +401,27 @@ describe.skipIf(!hasTestDb)(
         });
       });
 
+      it("refuses a proposal whose slot has already started", async () => {
+        const target = await league();
+        const proposal = await cancelled(target);
+        const late = createRescheduleService({
+          db,
+          auth: createAuth({
+            identity: {
+              currentClerkUserId: async () => clerk("coord"),
+              profile: async () => ({ email: null, displayName: null }),
+            },
+            store: prismaAuthStore(db),
+          }),
+          now: () => new Date(`${day(6)}T00:00:00Z`),
+          log: () => {},
+        });
+        expect(await late.approveProposal({ proposalId: proposal.proposalId })).toEqual({
+          ok: false,
+          error: { code: "SLOT_PASSED" },
+        });
+      });
+
       it("re-checks the rules: a blackout added since the proposal blocks it", async () => {
         const target = await league();
         const proposal = await cancelled(target);
@@ -549,6 +570,40 @@ describe.skipIf(!hasTestDb)(
           },
         ]);
         expect(JSON.stringify(result.value)).not.toContain("@example.edu");
+      });
+
+      it("gives the coordinator the board: games with what can be cancelled, venues, proposals", async () => {
+        const target = await league();
+        const proposal = await cancelled(target);
+        const result = await as("coord").getRescheduleBoard(target.id);
+        if (!result.ok) throw new Error(result.error.code);
+        const { games, venues, proposals } = result.value;
+        expect(venues.map((v) => v.name)).toEqual(["V1", "V2"]);
+        expect(proposals.map((p) => p.proposalId)).toEqual([proposal.proposalId]);
+        expect(games).toHaveLength(6);
+        expect(games[0]).toEqual({
+          gameId: target.games.ab,
+          homeTeam: "Team a",
+          awayTeam: "Team b",
+          division: "Open",
+          slot: { date: day(4), start: "19:00", venue: "V1" },
+          status: "CANCELLED",
+          cancellable: false,
+        });
+        expect(games.filter((g) => g.cancellable)).toHaveLength(5);
+        expect(JSON.stringify(result.value)).not.toContain("@example.edu");
+      });
+
+      it.each([
+        ["capA", "FORBIDDEN"],
+        ["coordOther", "FORBIDDEN"],
+        [null, "UNAUTHENTICATED"],
+      ] as const)("hides the board from %s", async (name, code) => {
+        const target = await league();
+        expect(await as(name).getRescheduleBoard(target.id)).toEqual({
+          ok: false,
+          error: { code },
+        });
       });
 
       it("keeps proposals out of the public schedule; only approved moves show", async () => {
