@@ -129,4 +129,57 @@ describe("suggestReschedule", () => {
       }),
     ).toEqual({ g3: slot("v1", 17, "21:00").slotId });
   });
+
+  it("returns the rules it could not meet, and the game it got stuck on", () => {
+    expect(
+      suggestReschedule(
+        season({
+          freeSlots: [slot("v3", 8), slot("v3", 12), slot("v1", 14)],
+          blackouts: { b: [jan(14)] },
+        }),
+      ),
+    ).toEqual({
+      ok: false,
+      error: {
+        code: "NO_VALID_RESCHEDULE",
+        unsatisfied: ["ONE_GAME_PER_DAY", "NO_CONSECUTIVE_DAYS", "NO_BLACKOUT_DATES"],
+        unplaced: "g1",
+        searchLimitReached: false,
+      },
+    });
+  });
+
+  it("says when there are fewer free slots than games to move", () => {
+    expect(suggestReschedule(season({ affectedGameIds: ["g1", "g2"] }))).toEqual({
+      ok: false,
+      error: {
+        code: "NO_VALID_RESCHEDULE",
+        unsatisfied: ["ENOUGH_SLOTS"],
+        unplaced: null,
+        searchLimitReached: false,
+      },
+    });
+  });
+
+  it("never returns a partial suggestion: one game that can't move fails them all", () => {
+    // g1 (a-b) fits on Jan 14; g2 (c-d) only on Jan 8, when c and d already play.
+    const result = suggestReschedule(
+      season({ affectedGameIds: ["g1", "g2"], freeSlots: [slot("v1", 14), slot("v3", 8)] }),
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.unsatisfied).toContain("ONE_GAME_PER_DAY");
+    expect(result.error.unplaced).toBe("g2");
+  });
+
+  it("stops at maxSteps and says the search gave up", () => {
+    const result = suggestReschedule(
+      season({
+        affectedGameIds: ["g1", "g2"],
+        freeSlots: [slot("v1", 14), slot("v2", 14)],
+        maxSteps: 1,
+      }),
+    );
+    expect(result).toMatchObject({ ok: false, error: { searchLimitReached: true } });
+  });
 });
