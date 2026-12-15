@@ -370,6 +370,23 @@ describe.skipIf(!hasTestDb)("score reporting (US-5) against the database", () =>
       },
     );
 
+    it.each([
+      ["cancelled", { status: "CANCELLED" as const }, "CANCELLED"],
+      ["unpublished", { published: false }, "NOT_PUBLISHED"],
+    ] as const)("does not dispute a score once the game is %s", async (_label, change, reason) => {
+      const { gameId, reportId } = await reported();
+      await db.game.update({ where: { id: gameId }, data: change });
+      expect(await as("capAway").disputeScore({ reportId, note: "late" })).toEqual({
+        ok: false,
+        error: { code: "NOT_REPORTABLE", reason },
+      });
+      expect(await reportRow(reportId)).toMatchObject({
+        status: "PENDING",
+        disputedById: null,
+        note: null,
+      });
+    });
+
     it("records who disputed and when, and leaves the game unscored", async () => {
       const { gameId, reportId } = await disputed();
       expect(await reportRow(reportId)).toMatchObject({
@@ -587,6 +604,20 @@ describe.skipIf(!hasTestDb)("score reporting (US-5) against the database", () =>
       expect(result.value.every((d) => d.reportId && d.disputedAt)).toBe(true);
       expect(JSON.stringify(result.value)).not.toContain("@example.edu");
     });
+
+    it.each([
+      ["cancelled", { status: "CANCELLED" as const }],
+      ["unpublished", { published: false }],
+    ] as const)(
+      "leaves a dispute off the open list once the game is %s",
+      async (_label, change) => {
+        const { gameId, reportId } = await disputed();
+        await db.game.update({ where: { id: gameId }, data: change });
+        const result = await as("coord").listOpenDisputes(ids.league);
+        if (!result.ok) throw new Error(result.error.code);
+        expect(result.value.map((d) => d.reportId)).not.toContain(reportId);
+      },
+    );
 
     it.each([
       ["capHome", "FORBIDDEN"],
