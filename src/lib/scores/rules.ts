@@ -64,6 +64,6 @@ export function checkResponder(
 export type NotPending = { code: "NOT_PENDING"; status: ReportStatus };
 
 /** Only a PENDING report can be confirmed or disputed, and only once. */
-export function checkPending(_status: ReportStatus): Result<void, NotPending> {
-  throw new Error("not implemented");
+export function checkPending(status: ReportStatus): Result<void, NotPending> {
+  return status === "PENDING" ? ok(undefined) : err({ code: "NOT_PENDING", status });
 }
