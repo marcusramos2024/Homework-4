@@ -59,3 +59,18 @@ describe("addBlackoutProblems: limit per team", () => {
     ]);
   });
 });
+
+describe("addBlackoutProblems: duplicates", () => {
+  it("rejects a date the team already has", () => {
+    expect(addBlackoutProblems(state({ existing: ["2027-02-01"] }), "2027-02-01")).toEqual([
+      { code: "BLACKOUT_DUPLICATE", date: "2027-02-01" },
+    ]);
+  });
+
+  it("reports only the duplicate when the team is also at the limit", () => {
+    const full = ["2027-02-01", "2027-02-02", "2027-02-03"];
+    expect(addBlackoutProblems(state({ existing: full }), "2027-02-02")).toEqual([
+      { code: "BLACKOUT_DUPLICATE", date: "2027-02-02" },
+    ]);
+  });
+});
