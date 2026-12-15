@@ -79,4 +79,19 @@ describe("suggestReschedule", () => {
     );
     expect(both.g1.slice(3, 13)).not.toBe(both.g3.slice(3, 13));
   });
+
+  it("never puts a team on back-to-back days", () => {
+    expect(moved(season({ freeSlots: [slot("v3", 7), slot("v3", 12), slot("v1", 14)] }))).toEqual({
+      g1: slot("v1", 14).slotId,
+    });
+
+    expect(
+      moved(
+        season({
+          affectedGameIds: ["g1", "g3"],
+          freeSlots: [slot("v1", 14), slot("v1", 15), slot("v1", 17)],
+        }),
+      ),
+    ).toEqual({ g1: slot("v1", 14).slotId, g3: slot("v1", 17).slotId });
+  });
 });
