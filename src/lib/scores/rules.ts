@@ -23,6 +23,11 @@ export type NotReportable = {
 };
 
 /** A score can be reported only for a published, slotted, not cancelled game that has started. */
-export function checkReportable(_game: GameTiming, _now: Date): Result<void, NotReportable> {
-  throw new Error("not implemented");
+export function checkReportable(game: GameTiming, now: Date): Result<void, NotReportable> {
+  const no = (reason: NotReportable["reason"]) => err({ code: "NOT_REPORTABLE" as const, reason });
+  if (!game.published) return no("NOT_PUBLISHED");
+  if (game.status === "CANCELLED") return no("CANCELLED");
+  if (game.startsAt === null) return no("NO_SLOT");
+  if (now.getTime() < game.startsAt.getTime()) return no("NOT_STARTED");
+  return ok(undefined);
 }
