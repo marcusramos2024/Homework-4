@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  checkRsvpOpen,
-  parseRsvpResponse,
-  rsvpTeam,
-  teamReader,
-  turnout,
-} from "./rules";
+import { checkRsvpOpen, parseRsvpResponse, rsvpTeam, teamReader, turnout } from "./rules";
 
 const game = { leagueId: "league", homeTeamId: "home", awayTeamId: "away" };
 
