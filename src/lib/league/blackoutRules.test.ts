@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addBlackoutProblems, type BlackoutState } from "./blackoutRules";
+import { addBlackoutProblems, removeBlackoutProblems, type BlackoutState } from "./blackoutRules";
 
 const season = { start: "2027-01-18", end: "2027-03-26" };
 const state = (overrides: Partial<BlackoutState> = {}): BlackoutState => ({
@@ -72,5 +72,25 @@ describe("addBlackoutProblems: duplicates", () => {
     expect(addBlackoutProblems(state({ existing: full }), "2027-02-02")).toEqual([
       { code: "BLACKOUT_DUPLICATE", date: "2027-02-02" },
     ]);
+  });
+});
+
+describe("blackouts are locked once the schedule is published", () => {
+  it("rejects adding a blackout after publish, and reports only that", () => {
+    const full = ["2027-02-01", "2027-02-02", "2027-02-03"];
+    expect(addBlackoutProblems(state({ published: true }), "2027-02-10")).toEqual([
+      { code: "LEAGUE_PUBLISHED" },
+    ]);
+    expect(addBlackoutProblems(state({ published: true, existing: full }), "2027-01-01")).toEqual([
+      { code: "LEAGUE_PUBLISHED" },
+    ]);
+  });
+
+  it("rejects removing a blackout after publish", () => {
+    expect(removeBlackoutProblems({ published: true })).toEqual([{ code: "LEAGUE_PUBLISHED" }]);
+  });
+
+  it("allows removing a blackout before publish", () => {
+    expect(removeBlackoutProblems({ published: false })).toEqual([]);
   });
 });

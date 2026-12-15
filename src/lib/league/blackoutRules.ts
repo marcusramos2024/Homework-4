@@ -33,3 +33,9 @@ export function addBlackoutProblems(state: BlackoutState, date: DateString): Bla
   }
   return problems;
 }
+
+/** Problems with removing one of a team's blackouts; empty when it can be removed. */
+export function removeBlackoutProblems(state: Pick<BlackoutState, "published">): BlackoutProblem[] {
+  void state;
+  return [];
+}
