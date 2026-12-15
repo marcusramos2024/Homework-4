@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { addDays, toDayNumber } from "../league/time";
 import { assignSlots, type AssignInput, type SeasonSchedule } from "./assignSlots";
 import { generateRoundRobin } from "./roundRobin";
+import { validateSchedule } from "./validateSchedule";
 
 const SEASON_START = "2027-01-04";
 const STARTS = ["18:00", "19:00", "20:00", "21:00", "22:00"];
@@ -154,6 +155,26 @@ describe("assignSlots properties", () => {
         const result = assignSlots(league.input);
         if (!result.ok) throw new Error(JSON.stringify(result.error));
         expectValid(league, result.value);
+      }),
+      { numRuns: 100 },
+    );
+  });
+
+  it("produces schedules that validateSchedule accepts", () => {
+    fc.assert(
+      fc.property(roomyLeague, ({ input, divisions }) => {
+        const result = assignSlots(input);
+        if (!result.ok) throw new Error(JSON.stringify(result.error));
+        expect(
+          validateSchedule({
+            divisions: divisions.map((teamIds, d) => ({ id: `d${d}`, teamIds })),
+            games: result.value.games.map((g) => ({
+              ...g,
+              slot: { venueId: g.venueId, slotId: g.slotId, date: g.date, start: g.start },
+            })),
+            blackouts: input.blackouts ?? {},
+          }),
+        ).toEqual([]);
       }),
       { numRuns: 100 },
     );
