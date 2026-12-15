@@ -309,6 +309,21 @@ export function createScoreService({
     });
   }
 
+  /**
+   * Aborts unless the game is still published and not cancelled. The caller holds the game
+   * lock, so the game can't be cancelled or unpublished before the transaction ends.
+   */
+  async function requireOpenGame(tx: Prisma.TransactionClient, gameId: string): Promise<void> {
+    const game = await tx.game.findUniqueOrThrow({
+      where: { id: gameId },
+      select: { published: true, status: true },
+    });
+    if (!game.published) throw new Abort({ code: "NOT_REPORTABLE", reason: "NOT_PUBLISHED" });
+    if (game.status === "CANCELLED") {
+      throw new Abort({ code: "NOT_REPORTABLE", reason: "CANCELLED" });
+    }
+  }
+
   /** Moves a PENDING report on, or aborts with its current status if another call won. */
   async function updatePending(
     tx: Prisma.TransactionClient,
@@ -370,14 +385,18 @@ export function createScoreService({
     const at = now();
 
     const result = await run(() =>
-      db.$transaction((tx) =>
-        updatePending(tx, report.id, {
+      db.$transaction(async (tx) => {
+        // Same order as confirm: lock the game, then refuse a cancelled or unpublished one,
+        // so a dispute can't land on a game the coordinator can no longer resolve.
+        await lockGame(tx, report.game.id);
+        await requireOpenGame(tx, report.game.id);
+        await updatePending(tx, report.id, {
           status: "DISPUTED",
           disputedById: userId,
           disputedAt: at,
           note: parsed.data.note || null,
-        }),
-      ),
+        });
+      }),
     );
     if (!result.ok) return result;
     log({
@@ -553,7 +572,14 @@ export function createScoreService({
     if (!caller.ok) return caller;
 
     const rows = await db.scoreReport.findMany({
-      where: { leagueId: leagueId.data, status: "DISPUTED" },
+      // A dispute on a cancelled or unpublished game can't be resolved, so it isn't listed.
+      // The reschedule service refuses to cancel a game that has a score report, so this is
+      // a guard rather than a normal path.
+      where: {
+        leagueId: leagueId.data,
+        status: "DISPUTED",
+        game: { published: true, status: { not: "CANCELLED" } },
+      },
       orderBy: { disputedAt: "asc" },
       select: {
         id: true,

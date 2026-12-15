@@ -2,9 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import type { ScheduleConstraint } from "@/lib/scheduler/assignSlots";
 import type { SizeError } from "@/lib/scheduler/limits";
-import type { ScheduleProblem } from "@/lib/scheduler/validateSchedule";
+import { CONSTRAINT_TEXT, PROBLEM_TEXT } from "@/lib/scheduler/ruleText";
 import { generateSchedule, publishSchedule, type ScheduleError } from "@/server/schedule";
 
 export type ScheduleActionState =
@@ -19,20 +18,6 @@ const LIMIT_TEXT: Record<SizeError["limit"], string> = {
   TEAMS_PER_DIVISION: "teams in one division",
   SLOTS: "time slots",
   GAMES: "games in the season",
-};
-
-const CONSTRAINT_TEXT: Record<ScheduleConstraint, string> = {
-  ENOUGH_SLOTS: "There are fewer time slots than games.",
-  ONE_GAME_PER_VENUE_SLOT: "Each venue slot can hold only one game.",
-  ONE_GAME_PER_DAY: "A team can't play twice on the same day.",
-  NO_CONSECUTIVE_DAYS: "A team can't play on back-to-back days.",
-  NO_BLACKOUT_DATES: "Games can't fall on a team's blackout dates.",
-  LATE_SLOT_BALANCE: "Late slots (9pm or later) must be shared evenly between teams.",
-};
-
-const PROBLEM_TEXT: Record<ScheduleProblem, string> = {
-  ...CONSTRAINT_TEXT,
-  EVERY_PAIR_ONCE: "Every pair of teams in a division must play exactly once.",
 };
 
 function failure(error: ScheduleError): ScheduleActionState {
