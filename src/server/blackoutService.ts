@@ -89,7 +89,24 @@ function rejected(problems: BlackoutProblem[]): BlackoutServiceError {
     : { code: "INVALID", problems };
 }
 
-export function createBlackoutService({ db, auth }: Deps): BlackoutService {
+export function createBlackoutService({
+  db,
+  auth,
+  now = () => new Date(),
+  log = (entry) => console.info(JSON.stringify(entry)),
+}: Deps): BlackoutService {
+  /**
+   * Logs a refused attempt (A09) and returns the refusal. teamId is only logged once it comes
+   * from a loaded row, and userId only once the caller is signed in.
+   */
+  function denied(
+    error: AuthError,
+    who: { userId?: string; teamId?: string } = {},
+  ): Result<never, BlackoutServiceError> {
+    log({ event: "blackout.denied", ...who, at: now().toISOString() });
+    return err(error);
+  }
+
   async function inTransaction<T>(
     work: (tx: Prisma.TransactionClient) => Promise<T>,
   ): ServiceResult<T> {
@@ -111,15 +128,16 @@ export function createBlackoutService({ db, auth }: Deps): BlackoutService {
 
       // Signed out: refuse before touching the team table.
       const user = await auth.requireUser();
-      if (!user.ok) return user;
+      if (!user.ok) return denied(user.error);
+      const userId = user.value.id;
       const team = await db.team.findUnique({
         where: { id: teamId.data },
         select: { id: true, leagueId: true },
       });
       // A missing team is answered like someone else's team.
-      if (!team) return err({ code: "FORBIDDEN" });
+      if (!team) return denied({ code: "FORBIDDEN" }, { userId });
       const caller = await auth.requireCaptainOf(team.id);
-      if (!caller.ok) return caller;
+      if (!caller.ok) return denied(caller.error, { userId, teamId: team.id });
 
       const saved = await inTransaction(async (tx) => {
         const locked = await lockLeague(tx, team.leagueId);
@@ -156,6 +174,9 @@ export function createBlackoutService({ db, auth }: Deps): BlackoutService {
         }
         throw e;
       });
+      if (saved.ok) {
+        log({ event: "blackout.added", teamId: team.id, userId, at: now().toISOString() });
+      }
       return saved;
     },
 
@@ -164,18 +185,19 @@ export function createBlackoutService({ db, auth }: Deps): BlackoutService {
       if (!blackoutId.success) return invalidInput(blackoutId.error);
 
       const user = await auth.requireUser();
-      if (!user.ok) return user;
+      if (!user.ok) return denied(user.error);
+      const userId = user.value.id;
       const blackout = await db.blackout.findUnique({
         where: { id: blackoutId.data },
         select: { id: true, teamId: true, team: { select: { leagueId: true } } },
       });
       // A missing blackout is answered like someone else's.
-      if (!blackout) return err({ code: "FORBIDDEN" });
+      if (!blackout) return denied({ code: "FORBIDDEN" }, { userId });
       // The team comes from the loaded row, not from the client.
       const caller = await auth.requireCaptainOf(blackout.teamId);
-      if (!caller.ok) return caller;
+      if (!caller.ok) return denied(caller.error, { userId, teamId: blackout.teamId });
 
-      return inTransaction(async (tx) => {
+      const removed = await inTransaction(async (tx) => {
         const locked = await lockLeague(tx, blackout.team.leagueId);
         if (!locked) throw new Abort({ code: "FORBIDDEN" });
         const problems = removeBlackoutProblems({ published: locked.publishedAt !== null });
@@ -184,6 +206,15 @@ export function createBlackoutService({ db, auth }: Deps): BlackoutService {
         await tx.blackout.deleteMany({ where: { id: blackout.id, teamId: blackout.teamId } });
         return { id: blackout.id };
       });
+      if (removed.ok) {
+        log({
+          event: "blackout.removed",
+          teamId: blackout.teamId,
+          userId,
+          at: now().toISOString(),
+        });
+      }
+      return removed;
     },
 
     async getTeamBlackouts(rawTeamId) {
