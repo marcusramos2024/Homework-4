@@ -85,6 +85,9 @@ function isUniqueViolation(e: unknown): boolean {
   return e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002";
 }
 
+/** Stands in for the ID of a slot that isn't saved yet, in errors about that slot. */
+export const NEW_SLOT_ID = "new";
+
 type NamedKind = "division" | "team" | "venue";
 
 const duplicateName = (kind: NamedKind, name: string): Result<never, LeagueServiceError> =>
@@ -223,7 +226,7 @@ export function createLeagueService({ auth, db }: { auth: Auth; db: PrismaClient
           where: { venueId, date: toDbDate(slot.date) },
           select: { id: true, start: true, durationMinutes: true },
         });
-        const candidate: TimeSlot = { id: slotId ?? "new", ...slot };
+        const candidate: TimeSlot = { id: slotId ?? NEW_SLOT_ID, ...slot };
         const problems = slotProblems(
           { start: fromDbDate(league.seasonStart), end: fromDbDate(league.seasonEnd) },
           venueId,
@@ -248,9 +251,17 @@ export function createLeagueService({ auth, db }: { auth: Auth; db: PrismaClient
       });
     } catch (e) {
       // Same venue, date and start as another slot: an overlap the lock already rules out,
-      // kept as a backstop.
+      // kept as a backstop. Report the real slot it clashed with.
       if (isUniqueViolation(e)) {
-        return invalid([{ code: "SLOT_OVERLAP", venueId, slotIds: [slotId ?? "new", "existing"] }]);
+        const clash = await db.timeSlot.findFirst({
+          where: { venueId, date: toDbDate(slot.date), start: slot.start },
+          select: { id: true },
+        });
+        if (clash) {
+          return invalid([
+            { code: "SLOT_OVERLAP", venueId, slotIds: [slotId ?? NEW_SLOT_ID, clash.id] },
+          ]);
+        }
       }
       throw e;
     }
