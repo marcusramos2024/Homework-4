@@ -155,7 +155,10 @@ class Abort {
 /** YYYY-MM-DD of a Postgres DATE column (Prisma returns it as UTC midnight). */
 const toDateString = (date: Date): string => date.toISOString().slice(0, 10);
 
-/** Holds the game row until the transaction ends, so two reports for one game run in turn. */
+/**
+ * Holds the game row until the transaction ends, so reports, confirmations and resolutions
+ * for one game run in turn. Always taken before touching the game's reports.
+ */
 async function lockGame(tx: Prisma.TransactionClient, gameId: string): Promise<void> {
   await tx.$queryRaw`SELECT id FROM "Game" WHERE id = ${gameId} FOR UPDATE`;
 }
@@ -270,6 +273,31 @@ export function createScoreService({
     return ok({ report, userId: caller.value.user.id });
   }
 
+  /**
+   * Writes the score that counts, but only while the game is still published and not
+   * cancelled: a game cancelled or unpublished after the report was filed must not come back
+   * as COMPLETED. The caller holds the game lock. Aborting rolls the report change back too.
+   */
+  async function writeCountedScore(
+    tx: Prisma.TransactionClient,
+    gameId: string,
+    score: Score,
+  ): Promise<void> {
+    const { count } = await tx.game.updateMany({
+      where: { id: gameId, published: true, status: { not: "CANCELLED" } },
+      data: { ...score, status: "COMPLETED" },
+    });
+    if (count === 1) return;
+    const current = await tx.game.findUniqueOrThrow({
+      where: { id: gameId },
+      select: { published: true },
+    });
+    throw new Abort({
+      code: "NOT_REPORTABLE",
+      reason: current.published ? "CANCELLED" : "NOT_PUBLISHED",
+    });
+  }
+
   /** Moves a PENDING report on, or aborts with its current status if another call won. */
   async function updatePending(
     tx: Prisma.TransactionClient,
@@ -298,16 +326,14 @@ export function createScoreService({
 
     return run(() =>
       db.$transaction(async (tx) => {
+        await lockGame(tx, report.game.id);
         await updatePending(tx, report.id, {
           status: "CONFIRMED",
           confirmedById: userId,
           confirmedAt: now(),
         });
         // Only a confirmed or resolved report sets the score that counts.
-        await tx.game.update({
-          where: { id: report.game.id },
-          data: { ...score, status: "COMPLETED" },
-        });
+        await writeCountedScore(tx, report.game.id, score);
         return score;
       }),
     );
@@ -365,6 +391,7 @@ export function createScoreService({
 
     const result = await run(() =>
       db.$transaction(async (tx) => {
+        await lockGame(tx, report.game.id);
         const { count } = await tx.scoreReport.updateMany({
           where: { id: report.id, status: "DISPUTED" },
           data: { status: "RESOLVED", resolvedById: userId, resolvedAt: at, ...score.value },
@@ -377,10 +404,7 @@ export function createScoreService({
           const again = checkResolvable(current.status);
           throw new Abort(again.ok ? { code: "FINAL" } : again.error);
         }
-        await tx.game.update({
-          where: { id: report.game.id },
-          data: { ...score.value, status: "COMPLETED" },
-        });
+        await writeCountedScore(tx, report.game.id, score.value);
         return score.value;
       }),
     );
