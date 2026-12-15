@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  checkNoOpenReport,
   checkPending,
   checkReportable,
   checkResolvable,
@@ -163,6 +164,33 @@ describe("countedScore", () => {
     expect(countedScore([report("CONFIRMED", 1, 0), report("RESOLVED", 0, 1)])).toEqual({
       homeScore: 0,
       awayScore: 1,
+    });
+  });
+});
+
+describe("checkNoOpenReport", () => {
+  it("allows the first report for a game", () => {
+    expect(checkNoOpenReport([])).toEqual({ ok: true, value: undefined });
+  });
+
+  it("rejects a second report while one is pending", () => {
+    expect(checkNoOpenReport(["PENDING"])).toEqual({
+      ok: false,
+      error: { code: "REPORT_EXISTS", status: "PENDING" },
+    });
+  });
+
+  it("rejects a new report after a dispute: the coordinator decides", () => {
+    expect(checkNoOpenReport(["DISPUTED"])).toEqual({
+      ok: false,
+      error: { code: "REPORT_EXISTS", status: "DISPUTED" },
+    });
+  });
+
+  it.each(["CONFIRMED", "RESOLVED"] as const)("rejects a new report after %s", (status) => {
+    expect(checkNoOpenReport([status])).toEqual({
+      ok: false,
+      error: { code: "REPORT_EXISTS", status },
     });
   });
 });

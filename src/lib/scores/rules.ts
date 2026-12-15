@@ -89,3 +89,14 @@ export function countedScore(reports: readonly ({ status: ReportStatus } & Score
     reports.find((r) => r.status === "RESOLVED") ?? reports.find((r) => r.status === "CONFIRMED");
   return counted ? { homeScore: counted.homeScore, awayScore: counted.awayScore } : null;
 }
+
+export type ReportExists = { code: "REPORT_EXISTS"; status: ReportStatus };
+
+/**
+ * One report per game. A captain can't report again while a report is pending, after a
+ * dispute (the coordinator decides; a second report would let a captain route around the
+ * dispute), or once a score is confirmed or resolved (both final).
+ */
+export function checkNoOpenReport(_existing: readonly ReportStatus[]): Result<void, ReportExists> {
+  throw new Error("not implemented");
+}
