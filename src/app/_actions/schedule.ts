@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { ScheduleConstraint } from "@/lib/scheduler/assignSlots";
+import type { SizeError } from "@/lib/scheduler/limits";
 import { generateSchedule, publishSchedule, type ScheduleError } from "@/server/schedule";
 
 export type ScheduleActionState =
@@ -10,7 +11,14 @@ export type ScheduleActionState =
   | { status: "ok"; message: string }
   | { status: "error"; message: string; unsatisfied: string[] };
 
+// No seed field: coordinators must not pick the seed to favor a team.
 const formSchema = z.object({ leagueId: z.string().trim().min(1).max(64) });
+
+const LIMIT_TEXT: Record<SizeError["limit"], string> = {
+  TEAMS_PER_DIVISION: "teams in one division",
+  SLOTS: "time slots",
+  GAMES: "games in the season",
+};
 
 const CONSTRAINT_TEXT: Record<ScheduleConstraint, string> = {
   ENOUGH_SLOTS: "There are fewer time slots than games.",
@@ -49,6 +57,25 @@ function failure(error: ScheduleError): ScheduleActionState {
       return {
         status: "error",
         message: "Generate a schedule before publishing.",
+        unsatisfied: [],
+      };
+    case "TOO_LARGE":
+      return {
+        status: "error",
+        message: `This league is too large to schedule: ${error.actual} ${LIMIT_TEXT[error.limit]}, and the most allowed is ${error.max}.`,
+        unsatisfied: [],
+      };
+    case "STALE_INPUT":
+      return {
+        status: "error",
+        message: "Teams, time slots or blackouts changed while generating. Try again.",
+        unsatisfied: [],
+      };
+    case "STALE_SCHEDULE":
+      return {
+        status: "error",
+        message:
+          "A blackout date added since this schedule was generated clashes with a game. Generate again, then publish.",
         unsatisfied: [],
       };
     case "NO_VALID_SCHEDULE":
