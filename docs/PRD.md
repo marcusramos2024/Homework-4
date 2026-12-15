@@ -49,7 +49,7 @@ As a coordinator, I want to generate a round-robin season automatically that is 
 - No team plays on consecutive days ("no back to back nights").
 - No game is placed on a team's blackout date.
 - Each slot holds at most one game per venue.
-- Late slots (start at or after 21:00) are spread evenly: the difference between the most and fewest late games across teams is at most 1.
+- Late slots (start at or after 21:00) are spread evenly: the difference between the most and fewest late games across teams in the same division is at most 1. The balance is per division, not league-wide, because divisions of different sizes play different numbers of games, so a league-wide spread of 1 can be impossible.
 - Generation is deterministic for the same input and seed.
 - If no valid schedule exists, the generator returns the unsatisfied constraints instead of a partial schedule.
 

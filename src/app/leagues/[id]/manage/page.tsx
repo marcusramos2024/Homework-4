@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { forbidden, redirect } from "next/navigation";
 import { Suspense } from "react";
+import { ScheduleActions } from "@/components/ScheduleActions";
 import { leagues } from "@/server/leagues";
 import { DivisionsSection, LeagueDetailsSection, VenuesSection } from "./sections";
 
@@ -45,14 +46,7 @@ async function ManageLeague({ params }: { params: Promise<{ id: string }> }) {
         <h2 id="schedule-heading" className="text-lg font-semibold">
           Schedule
         </h2>
-        {/*
-          TODO(#11): render the schedule actions here once issue #11 lands:
-            import { ScheduleActions } from "@/components/ScheduleActions";
-            <ScheduleActions leagueId={league.id} />
-        */}
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          Schedule generation is coming soon.
-        </p>
+        <ScheduleActions leagueId={league.id} published={league.published} />
       </section>
     </div>
   );
