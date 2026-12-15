@@ -1,7 +1,8 @@
-import { toDayNumber } from "../league/time";
+import { toDayNumber, toMinutes } from "../league/time";
 import type { DateString, TimeString } from "../league/types";
 import { err, ok, type Result } from "../result";
-import type { ScheduleConstraint } from "./assignSlots";
+import { LATE_START_MINUTES, type ScheduleConstraint } from "./assignSlots";
+import { validateSchedule, type ScheduleProblem } from "./validateSchedule";
 
 export type SlotRef = { venueId: string; slotId: string; date: DateString; start: TimeString };
 
@@ -36,9 +37,41 @@ export type RescheduleError = {
 };
 
 const slotKey = (slot: SlotRef): string => `${slot.venueId}/${slot.slotId}`;
+const isLate = (slot: SlotRef): boolean => toMinutes(slot.start) >= LATE_START_MINUTES;
 
-/** A free slot, with its key and day number for the rules. */
-type Candidate = { slot: SlotRef; key: string; day: number };
+/** A rule a slot assignment can break; every US-3 rule but the pairings and slot count. */
+export type SlotProblem = Exclude<ScheduleProblem, "EVERY_PAIR_ONCE">;
+
+export type ScheduleSnapshot = Pick<RescheduleInput, "divisions" | "games" | "blackouts">;
+
+/**
+ * The US-3 rules the slotted games break, with validateSchedule. Games without a slot (cancelled
+ * ones) are left out, so the pairing rule is not judged here: moving games never changes who
+ * plays whom.
+ */
+export function slotProblems(schedule: ScheduleSnapshot): SlotProblem[] {
+  return validateSchedule({
+    divisions: schedule.divisions,
+    games: schedule.games.filter((game) => game.slot !== null),
+    blackouts: schedule.blackouts,
+  }).filter((problem): problem is SlotProblem => problem !== "EVERY_PAIR_ONCE");
+}
+
+/**
+ * Rules `after` breaks that `before` did not. Moves are judged by this: a schedule that was
+ * valid must stay valid, and one already broken (say, by a blackout added before the change)
+ * must not get worse in a new way.
+ */
+export function introducedProblems(
+  before: ScheduleSnapshot,
+  after: ScheduleSnapshot,
+): SlotProblem[] {
+  const already = new Set(slotProblems(before));
+  return slotProblems(after).filter((problem) => !already.has(problem));
+}
+
+/** A free slot, with its key, day number and lateness for the rules. */
+type Candidate = { slot: SlotRef; key: string; day: number; late: boolean };
 
 /**
  * Suggests a new slot for each affected game. Every other game keeps its slot. Returns a
@@ -56,7 +89,12 @@ export function suggestReschedule(input: RescheduleInput): Result<Move[], Resche
   const free = new Map<string, Candidate>();
   for (const slot of input.freeSlots) {
     if (!taken.has(slotKey(slot))) {
-      free.set(slotKey(slot), { slot, key: slotKey(slot), day: toDayNumber(slot.date) });
+      free.set(slotKey(slot), {
+        slot,
+        key: slotKey(slot),
+        day: toDayNumber(slot.date),
+        late: isLate(slot),
+      });
     }
   }
   const candidates = [...free.values()].sort((a, b) => a.day - b.day);
@@ -97,11 +135,35 @@ export function suggestReschedule(input: RescheduleInput): Result<Move[], Resche
   const chosen: Candidate[] = [];
   const blockers = new Set<ScheduleConstraint>();
 
+  /** The schedule with every placed affected game in its chosen slot. */
+  const withMoves = (): ScheduleSnapshot => ({
+    ...input,
+    games: input.games.map((game) => {
+      const i = affected.indexOf(game);
+      return i === -1 ? game : { ...game, slot: chosen[i].slot };
+    }),
+  });
+
+  /**
+   * Best slots first for one game: the same lateness as its old slot (keeps late counts as
+   * they were), then the earliest date.
+   */
+  const orderFor = (game: ScheduledGame): Candidate[] => {
+    const wasLate = game.slot ? isLate(game.slot) : false;
+    const cost = (c: Candidate): number => (c.late === wasLate ? 0 : 1);
+    return [...candidates].sort((a, b) => cost(a) - cost(b) || a.day - b.day);
+  };
+
   /** Depth-first search over the affected games, one slot each. */
   const place = (index: number): boolean => {
-    if (index === affected.length) return true;
+    if (index === affected.length) {
+      // The date rules were kept slot by slot; late balance is a whole-division rule.
+      const introduced = introducedProblems(input, withMoves());
+      introduced.forEach((problem) => blockers.add(problem));
+      return introduced.length === 0;
+    }
     const game = affected[index];
-    for (const candidate of candidates) {
+    for (const candidate of orderFor(game)) {
       const broken =
         (used.has(candidate.key) ? "ONE_GAME_PER_VENUE_SLOT" : null) ??
         brokenRule(game.homeTeamId, candidate.day) ??
