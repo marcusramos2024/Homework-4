@@ -169,11 +169,19 @@ describe.skipIf(!hasTestDb)("blackout dates (US-2) against the database", () => 
       });
     });
 
-    it("rejects malformed input after the role check", async () => {
+    it("parses input with Zod before anything else, for any caller", async () => {
       const result = await as("captain").addBlackout(ids.team, { date: "2027-02-30" });
       expect(result.ok || result.error.code).toBe("INVALID_INPUT");
       const outsider = await as("outsider").addBlackout(ids.team, { date: "nope" });
-      expect(outsider.ok || outsider.error.code).toBe("FORBIDDEN");
+      expect(outsider.ok || outsider.error.code).toBe("INVALID_INPUT");
+      const signedOut = await as(null).addBlackout(ids.team, { date: "nope" });
+      expect(signedOut.ok || signedOut.error.code).toBe("INVALID_INPUT");
+      expect(await datesOf(ids.team)).toEqual(["2027-02-01"]);
+    });
+
+    it.each(["", "   ", "x".repeat(65)])("rejects a malformed team ID %j", async (teamId) => {
+      const result = await as("captain").addBlackout(teamId, { date: "2027-02-02" });
+      expect(result.ok || result.error.code).toBe("INVALID_INPUT");
     });
 
     it("rejects a date outside the season", async () => {
@@ -259,6 +267,11 @@ describe.skipIf(!hasTestDb)("blackout dates (US-2) against the database", () => 
       },
     );
 
+    it.each(["", "   ", "x".repeat(65)])("rejects a malformed blackout ID %j", async (id) => {
+      const result = await as("captain").removeBlackout(id);
+      expect(result.ok || result.error.code).toBe("INVALID_INPUT");
+    });
+
     it("answers an unknown blackout like someone else's", async () => {
       expect(await as("captain").removeBlackout(`missing_${run}`)).toEqual({
         ok: false,
@@ -313,6 +326,11 @@ describe.skipIf(!hasTestDb)("blackout dates (US-2) against the database", () => 
       const result = await as("pubCaptain").getTeamBlackouts(ids.publishedTeam);
       expect(result.ok && result.value.league.published).toBe(true);
       expect(result.ok && result.value.remaining).toBe(0);
+    });
+
+    it.each(["", "   ", "x".repeat(65)])("rejects a malformed team ID %j", async (teamId) => {
+      const result = await as("captain").getTeamBlackouts(teamId);
+      expect(result.ok || result.error.code).toBe("INVALID_INPUT");
     });
 
     it("refuses anyone but the team's captain", async () => {
