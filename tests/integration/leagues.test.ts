@@ -258,11 +258,20 @@ describe.skipIf(!hasTestDb)("league setup service (US-1)", () => {
       expect(await snapshot(ids.leagueA)).toEqual(before);
     });
 
-    it("returns NOT_FOUND for a division that does not exist", async () => {
-      expect(await as("coordA").addTeam("no-such-division", { name: "Ghosts" })).toEqual({
-        ok: false,
-        error: { code: "NOT_FOUND" },
-      });
+    it("answers a missing row like another league's row, so IDs can't be probed", async () => {
+      const calls: ((s: LeagueService) => Promise<unknown>)[] = [
+        (s) => s.addTeam("no-such-division", { name: "Ghosts" }),
+        (s) => s.renameDivision("no-such-division", { name: "Ghosts" }),
+        (s) => s.renameTeam("no-such-team", { name: "Ghosts" }),
+        (s) => s.renameVenue("no-such-venue", { name: "Ghosts" }),
+        (s) => s.addTimeSlot("no-such-venue", { date: "2027-02-01", start: "19:00" }),
+        (s) => s.updateTimeSlot("no-such-slot", { date: "2027-02-01", start: "19:00" }),
+        (s) => s.updateLeague("no-such-league", basics),
+      ];
+      for (const call of calls) {
+        expect(await call(as("coordA"))).toEqual({ ok: false, error: { code: "FORBIDDEN" } });
+        expect(await call(as(null))).toEqual({ ok: false, error: { code: "UNAUTHENTICATED" } });
+      }
     });
   });
 
