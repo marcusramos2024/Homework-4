@@ -1,5 +1,5 @@
 import type { DateString, TimeString } from "../league/types";
-import { ok, type Result } from "../result";
+import { err, ok, type Result } from "../result";
 import type { ScheduleConstraint } from "./assignSlots";
 
 export type SlotRef = { venueId: string; slotId: string; date: DateString; start: TimeString };
@@ -34,14 +34,29 @@ export type RescheduleError = {
   unsatisfied: ScheduleConstraint[];
 };
 
+const slotKey = (slot: SlotRef): string => `${slot.venueId}/${slot.slotId}`;
+
 /** Suggests a new slot for each affected game. Every other game keeps its slot. */
 export function suggestReschedule(input: RescheduleInput): Result<Move[], RescheduleError> {
-  const games = new Map(input.games.map((game) => [game.id, game]));
-  return ok(
-    input.affectedGameIds.map((gameId, i) => ({
-      gameId,
-      from: games.get(gameId)?.slot ?? null,
-      to: input.freeSlots[i],
-    })),
-  );
+  const affectedIds = new Set(input.affectedGameIds);
+  const affected = input.games.filter((game) => affectedIds.has(game.id));
+
+  // Every slot a game holds now is taken, the affected games' old slots included: those are
+  // the slots that were cancelled or closed.
+  const taken = new Set(input.games.flatMap((game) => (game.slot ? [slotKey(game.slot)] : [])));
+  const free = new Map<string, SlotRef>();
+  for (const slot of input.freeSlots) {
+    if (!taken.has(slotKey(slot))) free.set(slotKey(slot), slot);
+  }
+  const candidates = [...free.values()];
+
+  const used = new Set<string>();
+  const moves: Move[] = [];
+  for (const game of affected) {
+    const to = candidates.find((slot) => !used.has(slotKey(slot)));
+    if (!to) return err({ code: "NO_VALID_RESCHEDULE", unsatisfied: ["ENOUGH_SLOTS"] });
+    used.add(slotKey(to));
+    moves.push({ gameId: game.id, from: game.slot, to });
+  }
+  return ok(moves);
 }
