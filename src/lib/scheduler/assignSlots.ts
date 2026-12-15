@@ -59,6 +59,7 @@ export type AssignError = {
 /** A slot is late when it starts at or after 21:00. */
 export const LATE_START_MINUTES = 21 * 60;
 export const DEFAULT_MAX_STEPS = 50_000;
+const RESTARTS = 5;
 
 const CONSTRAINT_ORDER: ScheduleConstraint[] = [
   "ENOUGH_SLOTS",
@@ -145,9 +146,17 @@ export function assignSlots(input: AssignInput): Result<SeasonSchedule, AssignEr
     });
   }
 
-  const maxSteps = input.maxSteps ?? DEFAULT_MAX_STEPS;
-  const run = (relaxed: ScheduleConstraint | null): SearchResult =>
-    search(pairings, slots, input.blackouts ?? {}, relaxed, maxSteps);
+  // Backtracking that goes wrong early can churn for a long time, so the step budget is split
+  // across a few restarts, each with a fresh seeded tie-break order. Still deterministic.
+  const stepsPerAttempt = Math.ceil((input.maxSteps ?? DEFAULT_MAX_STEPS) / RESTARTS);
+  const run = (relaxed: ScheduleConstraint | null): SearchResult => {
+    let attempt = search(pairings, slots, input.blackouts ?? {}, relaxed, stepsPerAttempt);
+    for (let i = 1; i < RESTARTS && !attempt.found && attempt.limitReached; i++) {
+      const reranked = slots.map((slot) => ({ ...slot, rank: random() }));
+      attempt = search(pairings, reranked, input.blackouts ?? {}, relaxed, stepsPerAttempt);
+    }
+    return attempt;
+  };
 
   const result = run(null);
   if (result.found) {
@@ -175,8 +184,8 @@ export function assignSlots(input: AssignInput): Result<SeasonSchedule, AssignEr
 
 /**
  * Depth-first search with backtracking. Games are placed in order; for each one the search
- * tries the free slots that keep every rule, earliest date first, preferring late slots for
- * teams that have had fewer, then the seeded rank.
+ * tries the free slots that keep every rule: slots that keep late games balanced first, then
+ * the earliest date, then the seeded rank.
  */
 function search(
   pairings: Pairing[],
@@ -260,9 +269,14 @@ function search(
     const away = teamOf(pairing.awayTeamId);
     const division = divisionTeams.get(pairing.divisionId) ?? [];
     const fewestLate = Math.min(...division.map((t) => t.late));
-    // Late slots suit teams at the division's minimum; teams ahead should avoid them.
-    const latePreference = (slot: Slot): number =>
-      slot.late ? home.late + away.late - 2 * fewestLate : 0.5;
+    // A late slot is only "free" for two teams that both sit at the division's fewest late
+    // games: giving it to them keeps max - min <= 1 with no lookahead. Anyone else tries every
+    // other slot first, even on a later day, and only falls back to a late one if they must.
+    // On the same day, two such teams take the late slot, so late slots get used steadily
+    // through the season instead of piling up at the end.
+    const bothAtFewest = home.late === fewestLate && away.late === fewestLate;
+    const lateCost = (slot: Slot): number => (slot.late && !bothAtFewest ? 1 : 0);
+    const sameDayOrder = (slot: Slot): number => (slot.late && bothAtFewest ? 0 : 1);
 
     const rejected = new Set<ScheduleConstraint>();
     const candidates = slots.filter((slot) => {
@@ -274,7 +288,11 @@ function search(
       return broken === null;
     });
     candidates.sort(
-      (a, b) => a.day - b.day || latePreference(a) - latePreference(b) || a.rank - b.rank,
+      (a, b) =>
+        lateCost(a) - lateCost(b) ||
+        a.day - b.day ||
+        sameDayOrder(a) - sameDayOrder(b) ||
+        a.rank - b.rank,
     );
 
     let lateBlocked = false;
