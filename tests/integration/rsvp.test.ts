@@ -509,6 +509,17 @@ describe.skipIf(!hasTestDb)("team schedule and RSVPs (US-6) against the database
       });
     });
 
+    it("lists a team once for someone who is both its captain and a player", async () => {
+      await member("dual", ids.league, "PLAYER", ids.bystander);
+      await member("dual", ids.league, "CAPTAIN", ids.bystander);
+      expect(await as("dual").listMyTeams()).toEqual({
+        ok: true,
+        value: [
+          { teamId: ids.bystander, teamName: "Bystander", leagueId: ids.league, role: "CAPTAIN" },
+        ],
+      });
+    });
+
     it("lists nothing for a coordinator, and refuses a signed-out caller", async () => {
       expect(await as("coord").listMyTeams()).toEqual({ ok: true, value: [] });
       expect(await as(null).listMyTeams()).toEqual({

@@ -370,20 +370,19 @@ export function createRsvpService({ db, auth, now = () => new Date() }: Deps): R
       orderBy: { createdAt: "asc" },
       select: { role: true, leagueId: true, team: { select: { id: true, name: true } } },
     });
-    return ok(
-      rows.flatMap((row) =>
-        row.team && row.role !== "COORDINATOR"
-          ? [
-              {
-                teamId: row.team.id,
-                teamName: row.team.name,
-                leagueId: row.leagueId,
-                role: row.role,
-              },
-            ]
-          : [],
-      ),
-    );
+    // One entry per team: a captain who is also listed as a player shows up once, as captain.
+    const teams = new Map<string, MyTeam>();
+    for (const row of rows) {
+      if (!row.team || row.role === "COORDINATOR") continue;
+      if (teams.get(row.team.id)?.role === "CAPTAIN") continue;
+      teams.set(row.team.id, {
+        teamId: row.team.id,
+        teamName: row.team.name,
+        leagueId: row.leagueId,
+        role: row.role,
+      });
+    }
+    return ok([...teams.values()]);
   }
 
   return { setRsvp, getTeamSchedule, getTeamRsvps, listMyTeams };
