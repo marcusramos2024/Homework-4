@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { blackouts } from "@/server/blackouts";
 import { leagues } from "@/server/leagues";
+import { listMyTeams } from "@/server/rsvps";
 
 export const metadata: Metadata = { title: "Dashboard · Fixture" };
 
@@ -30,11 +30,9 @@ export default function DashboardPage() {
 const roleLabel = { COORDINATOR: "Coordinator", CAPTAIN: "Captain", PLAYER: "Player" } as const;
 
 async function MyLeagues() {
-  const [result, captainTeams] = await Promise.all([
-    leagues.listMyLeagues(),
-    blackouts.listMyCaptainTeams(),
-  ]);
-  if (!result.ok || !captainTeams.ok) redirect("/sign-in");
+  // Teams the caller captains or plays on, so players get a link to their team page too.
+  const [result, myTeams] = await Promise.all([leagues.listMyLeagues(), listMyTeams()]);
+  if (!result.ok || !myTeams.ok) redirect("/sign-in");
 
   if (result.value.length === 0) {
     return (
@@ -64,7 +62,7 @@ async function MyLeagues() {
                 {roleLabel[role]}
               </span>
             ))}
-            {captainTeams.value
+            {myTeams.value
               .filter((team) => team.leagueId === league.id)
               .map((team) => (
                 <Link
