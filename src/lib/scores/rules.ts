@@ -14,3 +14,15 @@ export function reportingSide(
   if (teamId === game.awayTeamId) return ok("AWAY");
   return err({ code: "NOT_IN_GAME" });
 }
+
+export type GameStatus = "SCHEDULED" | "CANCELLED" | "COMPLETED";
+export type GameTiming = { published: boolean; status: GameStatus; startsAt: Date | null };
+export type NotReportable = {
+  code: "NOT_REPORTABLE";
+  reason: "NOT_PUBLISHED" | "CANCELLED" | "NO_SLOT" | "NOT_STARTED";
+};
+
+/** A score can be reported only for a published, slotted, not cancelled game that has started. */
+export function checkReportable(_game: GameTiming, _now: Date): Result<void, NotReportable> {
+  throw new Error("not implemented");
+}
