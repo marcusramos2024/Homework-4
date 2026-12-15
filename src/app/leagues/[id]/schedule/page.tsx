@@ -59,7 +59,7 @@ function GamesByDate({ games }: { games: PublicGame[] }) {
       {[...byDate].map(([date, dayGames]) => (
         <section key={date} className="flex flex-col gap-2">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-500">
-            {date === "unscheduled" ? "To be rescheduled" : formatDate(date)}
+            {date === "unscheduled" ? "No date" : formatDate(date)}
           </h2>
           <ul className="divide-y divide-black/10 rounded-lg border border-black/10 dark:divide-white/15 dark:border-white/15">
             {dayGames.map((game) => (
