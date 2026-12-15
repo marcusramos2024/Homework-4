@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkRsvpOpen, parseRsvpResponse, rsvpTeam } from "./rules";
+import { checkRsvpOpen, parseRsvpResponse, rsvpTeam, turnout } from "./rules";
 
 const game = { leagueId: "league", homeTeamId: "home", awayTeamId: "away" };
 
@@ -100,5 +100,47 @@ describe("parseRsvpResponse", () => {
     for (const value of ["yes", "", null, undefined, 1, { response: "YES" }]) {
       expect(parseRsvpResponse(value)).toEqual({ ok: false, error: { code: "INVALID_RESPONSE" } });
     }
+  });
+});
+
+describe("turnout", () => {
+  const answers = (yes: number, no: number) => [
+    ...Array.from({ length: yes }, () => "YES" as const),
+    ...Array.from({ length: no }, () => "NO" as const),
+  ];
+
+  it("counts yes and no responses against the minimum roster size", () => {
+    expect(turnout(answers(3, 2), 5)).toEqual({
+      yes: 3,
+      no: 2,
+      minimum: 5,
+      belowMinimum: true,
+    });
+  });
+
+  it("warns when the yes count is below the minimum", () => {
+    expect(turnout(answers(4, 0), 5).belowMinimum).toBe(true);
+  });
+
+  it("doesn't warn when the yes count reaches the minimum", () => {
+    expect(turnout(answers(5, 1), 5).belowMinimum).toBe(false);
+    expect(turnout(answers(7, 0), 5).belowMinimum).toBe(false);
+  });
+
+  it("warns when nobody has answered yet", () => {
+    expect(turnout([], 5)).toEqual({ yes: 0, no: 0, minimum: 5, belowMinimum: true });
+  });
+
+  it("doesn't count no answers toward the minimum", () => {
+    expect(turnout(answers(1, 9), 2)).toMatchObject({ yes: 1, no: 9, belowMinimum: true });
+  });
+
+  it("never counts a stray maybe from the database as a yes", () => {
+    expect(turnout(["YES", "MAYBE", "MAYBE"], 2)).toEqual({
+      yes: 1,
+      no: 0,
+      minimum: 2,
+      belowMinimum: true,
+    });
   });
 });
