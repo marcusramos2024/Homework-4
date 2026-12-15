@@ -74,6 +74,8 @@ export type NotResolvable = { code: "FINAL" } | { code: "NOT_DISPUTED"; status: 
  * A coordinator resolves only a DISPUTED report. RESOLVED is final: the coordinator's
  * decision can't be changed afterwards, not even by another resolution.
  */
-export function checkResolvable(_status: ReportStatus): Result<void, NotResolvable> {
-  throw new Error("not implemented");
+export function checkResolvable(status: ReportStatus): Result<void, NotResolvable> {
+  if (status === "DISPUTED") return ok(undefined);
+  if (status === "RESOLVED") return err({ code: "FINAL" });
+  return err({ code: "NOT_DISPUTED", status });
 }
