@@ -37,6 +37,25 @@ describe("localToUtc", () => {
     expect(iso(localToUtc("2027-03-01", "00:00", "UTC"))).toBe("2027-03-01T00:00:00.000Z");
   });
 
+  it("moves a time in the spring-forward gap forward by the jump (02:30 becomes 03:30 EDT)", () => {
+    expect(iso(localToUtc("2027-03-14", "02:30", "America/New_York"))).toBe(
+      "2027-03-14T07:30:00.000Z",
+    );
+  });
+
+  it("resolves a time in the repeated fall-back hour to the earlier instant (01:30 EDT)", () => {
+    // 2027-11-07 02:00 EDT falls back to 01:00 EST, so 01:30 happens twice.
+    expect(iso(localToUtc("2027-11-07", "01:30", "America/New_York"))).toBe(
+      "2027-11-07T05:30:00.000Z",
+    );
+  });
+
+  it("is correct on the day daylight time ends, after the switch", () => {
+    expect(iso(localToUtc("2027-11-07", "20:00", "America/New_York"))).toBe(
+      "2027-11-08T01:00:00.000Z",
+    );
+  });
+
   it("is correct on the day daylight time starts, after the switch", () => {
     // 2027-03-14 02:00 New York jumps to 03:00 EDT (UTC-4).
     expect(iso(localToUtc("2027-03-14", "20:00", "America/New_York"))).toBe(

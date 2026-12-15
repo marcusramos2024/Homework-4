@@ -36,4 +36,10 @@ describe("describeProblem", () => {
       "Duplicate team.",
     );
   });
+
+  it("explains a name that is already taken", () => {
+    expect(describeProblem({ code: "DUPLICATE_NAME", kind: "division", name: "open" })).toBe(
+      'There is already a division called "open".',
+    );
+  });
 });

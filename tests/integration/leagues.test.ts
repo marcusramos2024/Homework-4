@@ -212,6 +212,34 @@ describe.skipIf(!hasTestDb)("league setup service (US-1)", () => {
       expect(result.ok || result.error.code).toBe("INVALID");
     });
 
+    it("refuses division names that differ only in case, on add and on rename", async () => {
+      const before = await snapshot(ids.leagueA);
+      expect(await as("coordA").addDivision(ids.leagueA, { name: " open " })).toEqual({
+        ok: false,
+        error: {
+          code: "INVALID",
+          problems: [{ code: "DUPLICATE_NAME", kind: "division", name: "open" }],
+        },
+      });
+      const other = await as("coordA").addDivision(ids.leagueA, { name: `Rec ${run}` });
+      if (!other.ok) throw new Error("setup failed");
+      expect(await as("coordA").renameDivision(other.value.id, { name: "OPEN" })).toEqual({
+        ok: false,
+        error: {
+          code: "INVALID",
+          problems: [{ code: "DUPLICATE_NAME", kind: "division", name: "OPEN" }],
+        },
+      });
+      // Renaming a division to a different case of its own name is fine.
+      expect((await as("coordA").renameDivision(other.value.id, { name: `REC ${run}` })).ok).toBe(
+        true,
+      );
+      const after = await snapshot(ids.leagueA);
+      expect(after.divisions.filter((d) => d.name.toLowerCase() === "open")).toEqual(
+        before.divisions.filter((d) => d.name.toLowerCase() === "open"),
+      );
+    });
+
     it("adds a team to a division and renames it, in the division's league", async () => {
       const added = await as("coordA").addTeam(ids.divisionA, { name: "Huskies" });
       expect(added.ok).toBe(true);
