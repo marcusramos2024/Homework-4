@@ -78,3 +78,20 @@ export function turnout(
   const no = responses.filter((r) => r === "NO").length;
   return { yes, no, minimum: minRosterSize, belowMinimum: yes < minRosterSize };
 }
+
+export type TeamReader = "CAPTAIN" | "PLAYER";
+
+/**
+ * How the caller may read a team's schedule and RSVPs: as its captain, as one of its players,
+ * or not at all. Coordinators and other teams' members get NOT_ON_TEAM.
+ */
+export function teamReader(
+  team: { id: string; leagueId: string },
+  grants: readonly Grant[],
+): Result<TeamReader, NotOnTeam> {
+  const on = (role: TeamReader) =>
+    grants.some((g) => g.role === role && g.leagueId === team.leagueId && g.teamId === team.id);
+  if (on("CAPTAIN")) return ok("CAPTAIN");
+  if (on("PLAYER")) return ok("PLAYER");
+  return err({ code: "NOT_ON_TEAM" });
+}
