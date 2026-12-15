@@ -115,4 +115,18 @@ describe("assignSlots", () => {
       expect(new Set(dates).size).toBe(dates.length);
     }
   });
+
+  it("never schedules a team on consecutive days", () => {
+    const everyDay = Array.from({ length: 31 }, (_, i) => i + 1);
+    const schedule = scheduled({
+      divisions: [division("d1", teams(4))],
+      venues: [venue("v1", everyDay, ["18:00", "19:00"])],
+      seed: SEED,
+    });
+
+    for (const dates of datesByTeam(schedule).values()) {
+      const days = dates.map((d) => Number(d.slice(8)));
+      for (let i = 1; i < days.length; i++) expect(days[i] - days[i - 1]).toBeGreaterThan(1);
+    }
+  });
 });

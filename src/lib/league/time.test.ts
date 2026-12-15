@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isRealDate, isTime, toMinutes } from "./time";
+import { addDays, isRealDate, isTime, toDayNumber, toMinutes } from "./time";
 
 describe("isRealDate", () => {
   it("accepts real dates", () => {
@@ -44,5 +44,21 @@ describe("isTime and toMinutes", () => {
     expect(toMinutes("00:00")).toBe(0);
     expect(toMinutes("18:30")).toBe(1110);
     expect(toMinutes("23:59")).toBe(1439);
+  });
+});
+
+describe("toDayNumber and addDays", () => {
+  it("counts days across month, year and leap-day boundaries", () => {
+    expect(toDayNumber("2027-02-01") - toDayNumber("2027-01-31")).toBe(1);
+    expect(toDayNumber("2028-01-01") - toDayNumber("2027-12-31")).toBe(1);
+    expect(toDayNumber("2028-03-01") - toDayNumber("2028-02-28")).toBe(2);
+    expect(toDayNumber("2027-03-01") - toDayNumber("2027-02-28")).toBe(1);
+  });
+
+  it("adds and subtracts days", () => {
+    expect(addDays("2027-01-31", 1)).toBe("2027-02-01");
+    expect(addDays("2028-02-28", 1)).toBe("2028-02-29");
+    expect(addDays("2027-01-01", -1)).toBe("2026-12-31");
+    expect(addDays("2027-01-10", 60)).toBe("2027-03-11");
   });
 });
