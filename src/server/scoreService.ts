@@ -59,10 +59,10 @@ export type ScoreError =
 
 type ServiceResult<T> = Promise<Result<T, ScoreError>>;
 
-/** Audit line (A09) for disputes and resolutions: IDs and time only, nothing personal. */
+/** Audit line (A09) for every score change: IDs and time only, nothing personal. */
 export type ScoreLogEntry =
   | {
-      event: "score.disputed";
+      event: "score.reported" | "score.confirmed" | "score.disputed";
       leagueId: string;
       gameId: string;
       reportId: string;
@@ -212,8 +212,9 @@ export function createScoreService({
 
     const score = checkScore(parsed.data.homeScore, parsed.data.awayScore);
     if (!score.ok) return score;
+    const at = now();
 
-    return run(() =>
+    const result = await run(() =>
       db.$transaction(async (tx) => {
         await lockGame(tx, gameId);
         const current = await tx.game.findUniqueOrThrow({
@@ -231,7 +232,7 @@ export function createScoreService({
             status: current.status,
             startsAt: current.timeSlot?.startsAt ?? null,
           },
-          now(),
+          at,
         );
         if (!reportable.ok) throw new Abort(reportable.error);
         const single = checkNoOpenReport(current.scoreReports.map((r) => r.status));
@@ -250,6 +251,16 @@ export function createScoreService({
         return { reportId: report.id };
       }),
     );
+    if (!result.ok) return result;
+    log({
+      event: "score.reported",
+      leagueId: game.leagueId,
+      gameId,
+      reportId: result.value.reportId,
+      userId: caller.value.user.id,
+      at: at.toISOString(),
+    });
+    return result;
   }
 
   /**
@@ -323,20 +334,31 @@ export function createScoreService({
     if (!responder.ok) return responder;
     const { report, userId } = responder.value;
     const score = { homeScore: report.homeScore, awayScore: report.awayScore };
+    const at = now();
 
-    return run(() =>
+    const result = await run(() =>
       db.$transaction(async (tx) => {
         await lockGame(tx, report.game.id);
         await updatePending(tx, report.id, {
           status: "CONFIRMED",
           confirmedById: userId,
-          confirmedAt: now(),
+          confirmedAt: at,
         });
         // Only a confirmed or resolved report sets the score that counts.
         await writeCountedScore(tx, report.game.id, score);
         return score;
       }),
     );
+    if (!result.ok) return result;
+    log({
+      event: "score.confirmed",
+      leagueId: report.game.leagueId,
+      gameId: report.game.id,
+      reportId: report.id,
+      userId,
+      at: at.toISOString(),
+    });
+    return result;
   }
 
   async function disputeScore(input: unknown): ServiceResult<{ reportId: string }> {
