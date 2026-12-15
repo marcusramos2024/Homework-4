@@ -83,7 +83,13 @@ describe("assignSlots", () => {
 
   it("puts at most one game in each venue slot", () => {
     const schedule = scheduled({
-      divisions: [division("d1", teams(4)), division("d2", teams(4).map((t) => `${t}b`))],
+      divisions: [
+        division("d1", teams(4)),
+        division(
+          "d2",
+          teams(4).map((t) => `${t}b`),
+        ),
+      ],
       venues: [venue("v1", ALTERNATE_DAYS), venue("v2", ALTERNATE_DAYS, ["18:00", "20:00"])],
       seed: SEED,
     });
@@ -210,4 +216,3 @@ describe("assignSlots determinism", () => {
     expect(new Set(venuesBySeed).size).toBeGreaterThan(1);
   });
 });
-

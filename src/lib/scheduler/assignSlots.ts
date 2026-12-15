@@ -1,6 +1,7 @@
 import { toDayNumber, toMinutes } from "../league/time";
 import type { DateString, TimeString } from "../league/types";
 import { err, ok, type Result } from "../result";
+import { mulberry32 } from "./random";
 import type { RoundRobinSchedule } from "./roundRobin";
 
 export type SlotInput = { id: string; date: DateString; start: TimeString };
@@ -37,7 +38,8 @@ export type AssignError = { code: "NO_VALID_SCHEDULE" };
 /** A slot is late when it starts at or after 21:00. */
 export const LATE_START_MINUTES = 21 * 60;
 
-type Slot = SlotInput & { venueId: string; day: number; late: boolean };
+/** `rank` is a seeded random tie-breaker between otherwise equal slots. */
+type Slot = SlotInput & { venueId: string; day: number; late: boolean; rank: number };
 
 type Pairing = { divisionId: string; round: number; homeTeamId: string; awayTeamId: string };
 
@@ -55,6 +57,7 @@ type TeamState = {
  * every rule, earliest date first, preferring late slots for teams that have had fewer.
  */
 export function assignSlots(input: AssignInput): Result<SeasonSchedule, AssignError> {
+  const random = mulberry32(input.seed);
   const slots: Slot[] = input.venues
     .flatMap((venue) =>
       venue.slots.map((slot) => ({
@@ -62,6 +65,7 @@ export function assignSlots(input: AssignInput): Result<SeasonSchedule, AssignEr
         venueId: venue.id,
         day: toDayNumber(slot.date),
         late: toMinutes(slot.start) >= LATE_START_MINUTES,
+        rank: random(),
       })),
     )
     .sort((a, b) => a.day - b.day || a.start.localeCompare(b.start));
@@ -136,7 +140,7 @@ export function assignSlots(input: AssignInput): Result<SeasonSchedule, AssignEr
 
     const candidates = slots
       .filter((slot) => !used.has(slot) && canPlay(home, slot.day) && canPlay(away, slot.day))
-      .sort((a, b) => a.day - b.day || latePreference(a) - latePreference(b));
+      .sort((a, b) => a.day - b.day || latePreference(a) - latePreference(b) || a.rank - b.rank);
 
     for (const slot of candidates) {
       used.add(slot);
