@@ -32,7 +32,12 @@ function AuthControls() {
         </SignInButton>
       </Show>
       <Show when="signed-in">
-        <UserButton />
+        <div className="flex items-center gap-4">
+          <Link href="/dashboard" className="text-sm font-medium">
+            Dashboard
+          </Link>
+          <UserButton />
+        </div>
       </Show>
     </>
   );
