@@ -113,7 +113,7 @@ function ScoreState({ game }: { game: TeamGame }) {
         <p className="font-medium text-amber-700 dark:text-amber-400">
           Disputed: the coordinator will decide.
         </p>
-        {report.note && <p className="text-zinc-500">Note: {report.note}</p>}
+        {report.note && <p className="text-zinc-500">Dispute note: {report.note}</p>}
       </div>
     );
   }
@@ -133,7 +133,7 @@ function ScoreState({ game }: { game: TeamGame }) {
             className="flex flex-1 flex-wrap items-end gap-3"
           >
             <Field
-              label="Note for the coordinator (optional)"
+              label="Note (optional, seen by both teams and the coordinator)"
               name="note"
               maxLength={500}
               className="min-w-48 flex-1"
