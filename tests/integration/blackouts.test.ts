@@ -2,7 +2,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { createAuth, type Identity } from "@/server/authCore";
 import { prismaAuthStore } from "@/server/authStore";
-import { createBlackoutService, type BlackoutService } from "@/server/blackoutService";
+import {
+  createBlackoutService,
+  type BlackoutLogEntry,
+  type BlackoutService,
+} from "@/server/blackoutService";
 import { createScheduleService } from "@/server/scheduleService";
 import { createTestDb, hasTestDb, uniqueSuffix } from "./helpers/testDb";
 
@@ -12,6 +16,9 @@ describe.skipIf(!hasTestDb)("blackout dates (US-2) against the database", () => 
   const clerk = (name: string) => `clerk_${name}_${run}`;
   const leagueIds: string[] = [];
   let signedInAs: string | null = null;
+  const logs: BlackoutLogEntry[] = [];
+  const userIds = new Map<string, string>();
+  const NOW = new Date("2027-01-02T12:00:00Z");
 
   const identity: Identity = {
     currentClerkUserId: async () => signedInAs,
@@ -20,7 +27,12 @@ describe.skipIf(!hasTestDb)("blackout dates (US-2) against the database", () => 
   const auth = () => createAuth({ identity, store: prismaAuthStore(db) });
   const as = (name: string | null): BlackoutService => {
     signedInAs = name === null ? null : clerk(name);
-    return createBlackoutService({ db, auth: auth() });
+    return createBlackoutService({
+      db,
+      auth: auth(),
+      now: () => NOW,
+      log: (entry) => logs.push(entry),
+    });
   };
 
   /** Season Jan 4 - Mar 31, 2027; slots every other day from Jan 4 at 19:00 and 21:00. */
@@ -68,9 +80,10 @@ describe.skipIf(!hasTestDb)("blackout dates (US-2) against the database", () => 
   ) {
     const user = await db.user.upsert({
       where: { clerkId: clerk(name) },
-      create: { clerkId: clerk(name) },
+      create: { clerkId: clerk(name), email: `${name}_${run}@example.edu`, displayName: name },
       update: {},
     });
+    userIds.set(name, user.id);
     await db.membership.create({ data: { userId: user.id, leagueId, role, teamId } });
   }
 
@@ -87,6 +100,7 @@ describe.skipIf(!hasTestDb)("blackout dates (US-2) against the database", () => 
     league: "",
     team: "",
     otherTeam: "",
+    logTeam: "",
     otherLeagueTeam: "",
     published: "",
     publishedTeam: "",
@@ -102,6 +116,15 @@ describe.skipIf(!hasTestDb)("blackout dates (US-2) against the database", () => 
     [ids.team, ids.otherTeam] = a.teamIds;
     const b = await league("B", { teams: 2, days: 2 });
     ids.otherLeagueTeam = b.teamIds[0];
+    ids.logTeam = (
+      await db.team.create({
+        data: {
+          leagueId: a.id,
+          divisionId: (await db.team.findUniqueOrThrow({ where: { id: ids.team } })).divisionId,
+          name: "Logged",
+        },
+      })
+    ).id;
 
     const p = await league("Published", { teams: 2, days: 2 });
     ids.published = p.id;
@@ -122,6 +145,7 @@ describe.skipIf(!hasTestDb)("blackout dates (US-2) against the database", () => 
     await member("player", ids.league, "PLAYER", ids.team);
     await member("coord", ids.league, "COORDINATOR");
     await member("captainB", b.id, "CAPTAIN", ids.otherLeagueTeam);
+    await member("logCaptain", ids.league, "CAPTAIN", ids.logTeam);
     await member("pubCaptain", ids.published, "CAPTAIN", ids.publishedTeam);
     await member("schedCoord", ids.scheduled, "COORDINATOR");
     for (const [i, teamId] of s.teamIds.entries()) {
@@ -389,5 +413,48 @@ describe.skipIf(!hasTestDb)("blackout dates (US-2) against the database", () => 
         expect(picks[ids.scheduledTeams.indexOf(teamId)]).not.toContain(day);
       }
     }
+  });
+
+  describe("audit log (A09)", () => {
+    const at = NOW.toISOString();
+
+    it("logs added and removed blackouts with the user, team and time", async () => {
+      const captain = as("logCaptain");
+      const added = await captain.addBlackout(ids.logTeam, { date: "2027-02-15" });
+      expect(added.ok).toBe(true);
+      const userId = userIds.get("logCaptain");
+      expect(logs).toContainEqual({ event: "blackout.added", teamId: ids.logTeam, userId, at });
+      if (!added.ok) return;
+      expect((await captain.removeBlackout(added.value.id)).ok).toBe(true);
+      expect(logs).toContainEqual({ event: "blackout.removed", teamId: ids.logTeam, userId, at });
+    });
+
+    it("logs denied attempts, with the user ID when signed in", async () => {
+      const blackout = await db.blackout.create({
+        data: { teamId: ids.logTeam, date: new Date("2027-02-16") },
+      });
+      await as("otherCaptain").addBlackout(ids.logTeam, { date: "2027-02-17" });
+      await as("player").removeBlackout(blackout.id);
+      await as(null).addBlackout(ids.logTeam, { date: "2027-02-17" });
+      expect(logs).toContainEqual({
+        event: "blackout.denied",
+        teamId: ids.logTeam,
+        userId: userIds.get("otherCaptain"),
+        at,
+      });
+      expect(logs).toContainEqual({
+        event: "blackout.denied",
+        teamId: ids.logTeam,
+        userId: userIds.get("player"),
+        at,
+      });
+      expect(logs).toContainEqual({ event: "blackout.denied", at });
+    });
+
+    it("logs nothing personal", () => {
+      expect(logs.length).toBeGreaterThan(0);
+      expect(JSON.stringify(logs)).not.toContain("@example.edu");
+      expect(JSON.stringify(logs)).not.toContain("logCaptain");
+    });
   });
 });

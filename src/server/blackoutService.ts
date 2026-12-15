@@ -55,7 +55,18 @@ export type BlackoutService = {
   listMyCaptainTeams(): ServiceResult<CaptainTeam[]>;
 };
 
-type Deps = { db: PrismaClient; auth: Pick<Auth, "requireUser" | "requireCaptainOf"> };
+/** Audit line (A09): user ID, team and time only; nothing personal. */
+export type BlackoutLogEntry =
+  | { event: "blackout.added" | "blackout.removed"; teamId: string; userId: string; at: string }
+  /** teamId is missing when the target row doesn't exist; userId when signed out. */
+  | { event: "blackout.denied"; teamId?: string; userId?: string; at: string };
+
+type Deps = {
+  db: PrismaClient;
+  auth: Pick<Auth, "requireUser" | "requireCaptainOf">;
+  now?: () => Date;
+  log?: (entry: BlackoutLogEntry) => void;
+};
 
 const toDbDate = (date: DateString): Date => new Date(`${date}T00:00:00.000Z`);
 const fromDbDate = (date: Date): DateString => date.toISOString().slice(0, 10);
