@@ -18,8 +18,7 @@ import type { Auth, AuthError, MemberContext } from "./authCore";
 //   the caller) and requires COORDINATOR in that league.
 // Inputs are `unknown` and parsed with Zod here, after the role check.
 
-export type LeagueServiceError =
-  AuthError | { code: "NOT_FOUND" } | { code: "INVALID"; problems: LeagueError[] };
+export type LeagueServiceError = AuthError | { code: "INVALID"; problems: LeagueError[] };
 
 type ServiceResult<T> = Promise<Result<T, LeagueServiceError>>;
 type Created = { id: string };
@@ -493,7 +492,9 @@ export function createLeagueService({ auth, db }: { auth: Auth; db: PrismaClient
           },
         },
       });
-      if (!league) return err({ code: "NOT_FOUND" });
+      // requireRole already refused a league that doesn't exist. This only happens if the
+      // league was deleted between the check and the read; answer like any other refusal.
+      if (!league) return err({ code: "FORBIDDEN" });
       const { publishedAt, seasonStart, seasonEnd, venues, ...rest } = league;
       return ok({
         ...rest,

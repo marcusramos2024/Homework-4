@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { splitLines } from "@/lib/league/commands";
 import { leagues } from "@/server/leagues";
-import { errorState, invalidForm, toFormState, type FormState } from "./formState";
+import type { FormState } from "@/components/formState";
+import { errorState, invalidForm, toFormState } from "./formState";
 
 // Server actions for league setup (US-1). Each one:
 // 1. parses the raw FormData and bound IDs with Zod (shape only: strings, nothing else),

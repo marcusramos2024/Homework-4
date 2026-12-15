@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { forbidden, notFound, redirect } from "next/navigation";
+import { forbidden, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { leagues } from "@/server/leagues";
 import { DivisionsSection, LeagueDetailsSection, VenuesSection } from "./sections";
@@ -24,7 +24,6 @@ async function ManageLeague({ params }: { params: Promise<{ id: string }> }) {
   const result = await leagues.getLeagueForManage(id);
   if (!result.ok) {
     if (result.error.code === "UNAUTHENTICATED") redirect("/sign-in");
-    if (result.error.code === "NOT_FOUND") notFound();
     forbidden();
   }
   const league = result.value;

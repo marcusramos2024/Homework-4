@@ -1,7 +1,7 @@
 "use client";
 
 import { startTransition, useActionState, useEffect, useRef, type ReactNode } from "react";
-import { initialFormState, type FormState } from "@/app/leagues/formState";
+import { initialFormState, type FormState } from "./formState";
 
 type Props = {
   action: (state: FormState, formData: FormData) => Promise<FormState>;
