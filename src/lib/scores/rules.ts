@@ -51,9 +51,12 @@ export type ReportStatus = "PENDING" | "CONFIRMED" | "DISPUTED" | "RESOLVED";
 
 /** Only the opposing captain confirms or disputes; never the team that reported. */
 export function checkResponder(
-  _game: TeamsOfGame,
-  _report: { reportingTeamId: string },
-  _teamId: string,
+  game: TeamsOfGame,
+  report: { reportingTeamId: string },
+  teamId: string,
 ): Result<void, { code: "NOT_IN_GAME" } | { code: "OWN_REPORT" }> {
-  throw new Error("not implemented");
+  const side = reportingSide(game, teamId);
+  if (!side.ok) return side;
+  if (teamId === report.reportingTeamId) return err({ code: "OWN_REPORT" });
+  return ok(undefined);
 }
