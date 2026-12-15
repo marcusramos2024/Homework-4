@@ -13,7 +13,18 @@ describe.skipIf(!hasTestDb)("schedule generation and publishing against the data
   const leagueIds: string[] = [];
   const logs: ScheduleLogEntry[] = [];
   let signedInAs: string | null = null;
-  const ids = { leagueA: "", leagueB: "", tight: "", empty: "", captainTeam: "" };
+  const ids = {
+    leagueA: "",
+    leagueB: "",
+    tight: "",
+    empty: "",
+    big: "",
+    drift: "",
+    stale: "",
+    captainTeam: "",
+    driftTeam: "",
+    staleTeams: [] as string[],
+  };
   const userIds = new Map<string, string>();
   const NOW = new Date("2027-01-02T12:00:00Z");
 
@@ -21,13 +32,14 @@ describe.skipIf(!hasTestDb)("schedule generation and publishing against the data
     currentClerkUserId: async () => signedInAs,
     profile: async (clerkId) => ({ email: `${clerkId}@example.edu`, displayName: clerkId }),
   };
-  const as = (name: string | null) => {
+  const as = (name: string | null, afterSearch?: () => Promise<void>) => {
     signedInAs = name === null ? null : clerk(name);
     return createScheduleService({
       db,
       auth: createAuth({ identity, store: prismaAuthStore(db) }),
       now: () => NOW,
       log: (entry) => logs.push(entry),
+      afterSearch,
     });
   };
   const publicRead = () => createPublicRead(db);
@@ -111,10 +123,20 @@ describe.skipIf(!hasTestDb)("schedule generation and publishing against the data
     ids.leagueB = (await league("B", { teams: 2, days: 2 })).id;
     ids.tight = (await league("Tight", { teams: 4, days: 1 })).id;
     ids.empty = (await league("Empty", { teams: 4, days: 6 })).id;
+    ids.big = (await league("Big", { teams: 65, days: 2 })).id;
+    const drift = await league("Drift", { teams: 4, days: 6 });
+    ids.drift = drift.id;
+    ids.driftTeam = drift.teamIds[0];
+    const stale = await league("Stale", { teams: 4, days: 6 });
+    ids.stale = stale.id;
+    ids.staleTeams = stale.teamIds;
 
     await member("coordA", ids.leagueA, "COORDINATOR");
     await member("coordA", ids.tight, "COORDINATOR");
     await member("coordA", ids.empty, "COORDINATOR");
+    await member("coordA", ids.big, "COORDINATOR");
+    await member("coordA", ids.drift, "COORDINATOR");
+    await member("coordA", ids.stale, "COORDINATOR");
     await member("coordB", ids.leagueB, "COORDINATOR");
     await member("captainA", ids.leagueA, "CAPTAIN", ids.captainTeam);
     await member("playerA", ids.leagueA, "PLAYER", ids.captainTeam);
@@ -146,6 +168,21 @@ describe.skipIf(!hasTestDb)("schedule generation and publishing against the data
         expect(await gameCount(ids.leagueA)).toBe(0);
       },
     );
+
+    it("logs denied attempts with the user id and time, and nothing personal", () => {
+      expect(logs).toContainEqual({
+        event: "schedule.denied",
+        leagueId: ids.leagueA,
+        at: NOW.toISOString(),
+      });
+      expect(logs).toContainEqual({
+        event: "schedule.denied",
+        leagueId: ids.leagueA,
+        userId: userIds.get("captainA"),
+        at: NOW.toISOString(),
+      });
+      expect(JSON.stringify(logs)).not.toContain("@example.edu");
+    });
 
     it("rejects malformed input", async () => {
       const result = await as("coordA").generateSchedule({ leagueId: "" });
@@ -192,12 +229,28 @@ describe.skipIf(!hasTestDb)("schedule generation and publishing against the data
       });
       expect(await gameCount(ids.tight)).toBe(0);
     });
+
+    it("refuses a league over the size limits before searching", async () => {
+      const result = await as("coordA").generateSchedule({ leagueId: ids.big });
+      expect(result).toMatchObject({
+        ok: false,
+        error: { code: "TOO_LARGE", limit: "TEAMS_PER_DIVISION", max: 64, actual: 65 },
+      });
+      expect(await gameCount(ids.big)).toBe(0);
+    });
+
+    it("returns STALE_INPUT and writes nothing if blackouts change during the search", async () => {
+      const result = await as("coordA", async () => {
+        await db.blackout.create({ data: { teamId: ids.driftTeam, date: new Date("2027-01-04") } });
+      }).generateSchedule({ leagueId: ids.drift });
+      expect(result.ok || result.error.code).toBe("STALE_INPUT");
+      expect(await gameCount(ids.drift)).toBe(0);
+    });
   });
 
   describe("public read before publishing", () => {
-    it("returns no games for an unpublished schedule", async () => {
-      const schedule = await publicRead().getPublishedSchedule(ids.leagueA);
-      expect(schedule).toMatchObject({ published: false, games: [] });
+    it("returns null for an unpublished league, so not even its name leaks", async () => {
+      expect(await publicRead().getPublishedSchedule(ids.leagueA)).toBeNull();
     });
 
     it("returns null for an unknown league", async () => {
@@ -218,6 +271,24 @@ describe.skipIf(!hasTestDb)("schedule generation and publishing against the data
         expect(await db.game.count({ where: { leagueId: ids.leagueA, published: true } })).toBe(0);
       },
     );
+
+    it("refuses to publish games that now fall on a blackout date", async () => {
+      const generated = await as("coordA").generateSchedule({ leagueId: ids.stale });
+      expect(generated.ok).toBe(true);
+      const game = await db.game.findFirstOrThrow({
+        where: { leagueId: ids.stale },
+        include: { timeSlot: true },
+      });
+      await db.blackout.create({
+        data: { teamId: game.homeTeamId, date: game.timeSlot?.date ?? new Date() },
+      });
+
+      const result = await as("coordA").publishSchedule({ leagueId: ids.stale });
+      expect(result.ok || result.error.code).toBe("STALE_SCHEDULE");
+      const league = await db.league.findUniqueOrThrow({ where: { id: ids.stale } });
+      expect(league.publishedAt).toBeNull();
+      expect(await db.game.count({ where: { leagueId: ids.stale, published: true } })).toBe(0);
+    });
 
     it("refuses to publish a league with no games", async () => {
       const result = await as("coordA").publishSchedule({ leagueId: ids.empty });
@@ -277,8 +348,7 @@ describe.skipIf(!hasTestDb)("schedule generation and publishing against the data
     });
 
     it("still hides another league's unpublished schedule", async () => {
-      const schedule = await publicRead().getPublishedSchedule(ids.tight);
-      expect(schedule).toMatchObject({ published: false, games: [] });
+      expect(await publicRead().getPublishedSchedule(ids.tight)).toBeNull();
     });
   });
 });
