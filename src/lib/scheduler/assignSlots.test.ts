@@ -47,6 +47,16 @@ function datesByTeam(schedule: SeasonSchedule): Map<string, string[]> {
   return dates;
 }
 
+/** Late games (start at or after 21:00) per team, including teams with none. */
+function lateCounts(schedule: SeasonSchedule, teamIds: string[]): number[] {
+  return teamIds.map(
+    (team) =>
+      schedule.games.filter(
+        (g) => g.start >= "21:00" && (g.homeTeamId === team || g.awayTeamId === team),
+      ).length,
+  );
+}
+
 function scheduled(input: AssignInput): SeasonSchedule {
   const result = assignSlots(input);
   if (!result.ok) throw new Error(`expected a schedule, got ${JSON.stringify(result.error)}`);
@@ -142,6 +152,36 @@ describe("assignSlots", () => {
     const dates = datesByTeam(schedule);
     for (const [team, blocked] of Object.entries(blackouts)) {
       for (const date of blocked) expect(dates.get(team)).not.toContain(date);
+    }
+  });
+
+  it("spreads late slots so the most and fewest late games differ by at most 1", () => {
+    const schedule = scheduled({
+      divisions: [division("d1", teams(6))],
+      venues: [venue("v1", ALTERNATE_DAYS, ["19:00", "21:00", "21:30"])],
+      seed: SEED,
+    });
+
+    const counts = lateCounts(schedule, teams(6));
+    expect(counts.reduce((a, b) => a + b)).toBeGreaterThan(0);
+    expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(1);
+  });
+
+  it("balances late slots within each division", () => {
+    const small = teams(4);
+    const large = teams(6).map((t) => `${t}x`);
+    const schedule = scheduled({
+      divisions: [division("small", small), division("large", large)],
+      venues: [
+        venue("v1", ALTERNATE_DAYS, ["21:00", "22:00"]),
+        venue("v2", ALTERNATE_DAYS, ["19:00", "20:00", "21:15"]),
+      ],
+      seed: SEED,
+    });
+
+    for (const group of [small, large]) {
+      const counts = lateCounts(schedule, group);
+      expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(1);
     }
   });
 });
