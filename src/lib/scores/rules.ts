@@ -46,3 +46,14 @@ export function checkScore(
   if (!valid(homeScore) || !valid(awayScore)) return err({ code: "INVALID_SCORE" });
   return ok({ homeScore, awayScore });
 }
+
+export type ReportStatus = "PENDING" | "CONFIRMED" | "DISPUTED" | "RESOLVED";
+
+/** Only the opposing captain confirms or disputes; never the team that reported. */
+export function checkResponder(
+  _game: TeamsOfGame,
+  _report: { reportingTeamId: string },
+  _teamId: string,
+): Result<void, { code: "NOT_IN_GAME" } | { code: "OWN_REPORT" }> {
+  throw new Error("not implemented");
+}

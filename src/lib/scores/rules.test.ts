@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkReportable, checkScore, MAX_SCORE, reportingSide } from "./rules";
+import { checkReportable, checkResponder, checkScore, MAX_SCORE, reportingSide } from "./rules";
 
 const game = { homeTeamId: "home", awayTeamId: "away" };
 
@@ -73,5 +73,28 @@ describe("checkScore", () => {
     [MAX_SCORE + 1, 0],
   ])("rejects %s to %s", (home, away) => {
     expect(checkScore(home, away)).toEqual({ ok: false, error: { code: "INVALID_SCORE" } });
+  });
+});
+
+describe("checkResponder", () => {
+  const report = { reportingTeamId: "home" };
+
+  it("lets the opposing captain confirm or dispute", () => {
+    expect(checkResponder(game, report, "away")).toEqual({ ok: true, value: undefined });
+    expect(checkResponder(game, { reportingTeamId: "away" }, "home").ok).toBe(true);
+  });
+
+  it("does not let the reporting captain confirm their own report", () => {
+    expect(checkResponder(game, report, "home")).toEqual({
+      ok: false,
+      error: { code: "OWN_REPORT" },
+    });
+  });
+
+  it("rejects a team that is not in the game", () => {
+    expect(checkResponder(game, report, "other")).toEqual({
+      ok: false,
+      error: { code: "NOT_IN_GAME" },
+    });
   });
 });
