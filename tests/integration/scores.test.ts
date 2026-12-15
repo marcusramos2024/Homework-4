@@ -332,6 +332,23 @@ describe.skipIf(!hasTestDb)("score reporting (US-5) against the database", () =>
       });
     });
 
+    it.each([
+      ["cancelled", { status: "CANCELLED" as const }, "CANCELLED", "CANCELLED"],
+      ["unpublished", { published: false }, "NOT_PUBLISHED", "SCHEDULED"],
+    ] as const)(
+      "does not confirm or count a score once the game is %s",
+      async (_label, change, reason, status) => {
+        const { gameId, reportId } = await reported();
+        await db.game.update({ where: { id: gameId }, data: change });
+        expect(await as("capAway").confirmScore({ reportId })).toEqual({
+          ok: false,
+          error: { code: "NOT_REPORTABLE", reason },
+        });
+        expect(await reportRow(reportId)).toMatchObject({ status: "PENDING", confirmedById: null });
+        expect(await scoresOf(gameId)).toEqual({ homeScore: null, awayScore: null, status });
+      },
+    );
+
     it("records who disputed and when, and leaves the game unscored", async () => {
       const { gameId, reportId } = await disputed();
       expect(await reportRow(reportId)).toMatchObject({
@@ -464,6 +481,23 @@ describe.skipIf(!hasTestDb)("score reporting (US-5) against the database", () =>
       });
       expect(await scoresOf(gameId)).toMatchObject({ homeScore: 2, awayScore: 2 });
     });
+
+    it.each([
+      ["cancelled", { status: "CANCELLED" as const }, "CANCELLED", "CANCELLED"],
+      ["unpublished", { published: false }, "NOT_PUBLISHED", "SCHEDULED"],
+    ] as const)(
+      "does not resolve or count a score once the game is %s",
+      async (_label, change, reason, status) => {
+        const { gameId, reportId } = await disputed();
+        await db.game.update({ where: { id: gameId }, data: change });
+        expect(await as("coord").resolveDispute({ reportId, homeScore: 1, awayScore: 3 })).toEqual({
+          ok: false,
+          error: { code: "NOT_REPORTABLE", reason },
+        });
+        expect(await reportRow(reportId)).toMatchObject({ status: "DISPUTED", resolvedById: null });
+        expect(await scoresOf(gameId)).toEqual({ homeScore: null, awayScore: null, status });
+      },
+    );
 
     it("only resolves disputed reports", async () => {
       const { reportId } = await reported();
