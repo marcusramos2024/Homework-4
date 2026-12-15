@@ -35,6 +35,13 @@ function season(overrides: Partial<RescheduleInput> = {}): RescheduleInput {
   };
 }
 
+/** gameId -> suggested slot ID; throws if there is no suggestion. */
+function moved(input: RescheduleInput): Record<string, string> {
+  const result = suggestReschedule(input);
+  if (!result.ok) throw new Error(`expected suggestions, got ${result.error.unsatisfied}`);
+  return Object.fromEntries(result.value.map((move) => [move.gameId, move.to.slotId]));
+}
+
 describe("suggestReschedule", () => {
   it("moves only the cancelled game, to a free slot, and says where it came from", () => {
     const result = suggestReschedule(season());
@@ -42,5 +49,19 @@ describe("suggestReschedule", () => {
       ok: true,
       value: [{ gameId: "g1", from: slot("v1", 5), to: slot("v1", 14) }],
     });
+  });
+
+  it("never suggests a slot another game holds, the game's own old slot, or one slot twice", () => {
+    expect(
+      moved(season({ freeSlots: [slot("v1", 5), slot("v1", 8), slot("v2", 11), slot("v1", 14)] })),
+    ).toEqual({ g1: slot("v1", 14).slotId });
+
+    const both = moved(
+      season({
+        affectedGameIds: ["g1", "g2"],
+        freeSlots: [slot("v1", 14), slot("v1", 14), slot("v2", 14)],
+      }),
+    );
+    expect(new Set(Object.values(both)).size).toBe(2);
   });
 });
