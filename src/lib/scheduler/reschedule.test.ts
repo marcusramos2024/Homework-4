@@ -182,4 +182,28 @@ describe("suggestReschedule", () => {
     );
     expect(result).toMatchObject({ ok: false, error: { searchLimitReached: true } });
   });
+
+  it("is deterministic for the same seed, and the seed breaks ties between equal slots", () => {
+    const venues = ["v3", "v4", "v5", "v6", "v7", "v8"];
+    const input = (seed: number) =>
+      season({ seed, freeSlots: venues.map((venue) => slot(venue, 14)) });
+
+    expect(suggestReschedule(input(42))).toEqual(suggestReschedule(input(42)));
+    const picks = new Set(Array.from({ length: 20 }, (_, seed) => moved(input(seed)).g1));
+    expect(picks.size).toBeGreaterThan(1);
+  });
+
+  it("gives the same answer whatever order the games and slots come in", () => {
+    const input = season({
+      affectedGameIds: ["g2", "g1"],
+      freeSlots: [slot("v2", 14), slot("v1", 14), slot("v1", 17), slot("v2", 17)],
+    });
+    const shuffledInput = {
+      ...input,
+      games: [...input.games].reverse(),
+      affectedGameIds: ["g1", "g2"],
+      freeSlots: [...input.freeSlots].reverse(),
+    };
+    expect(moved(shuffledInput)).toEqual(moved(input));
+  });
 });
