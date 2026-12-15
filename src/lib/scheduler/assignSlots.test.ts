@@ -129,4 +129,19 @@ describe("assignSlots", () => {
       for (let i = 1; i < days.length; i++) expect(days[i] - days[i - 1]).toBeGreaterThan(1);
     }
   });
+
+  it("never places a game on a team's blackout date", () => {
+    const blackouts = { t0: [jan(1), jan(5)], t1: [jan(3)], t2: [jan(1), jan(9)] };
+    const schedule = scheduled({
+      divisions: [division("d1", teams(4))],
+      venues: [venue("v1", ALTERNATE_DAYS, ["18:00", "19:00"])],
+      blackouts,
+      seed: SEED,
+    });
+
+    const dates = datesByTeam(schedule);
+    for (const [team, blocked] of Object.entries(blackouts)) {
+      for (const date of blocked) expect(dates.get(team)).not.toContain(date);
+    }
+  });
 });
