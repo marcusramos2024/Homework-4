@@ -59,4 +59,18 @@ describe("assignSlots", () => {
     expect([...meetings].sort()).toEqual([...expected].sort());
     expect(schedule.games.every((g) => g.divisionId === "d1")).toBe(true);
   });
+
+  it("puts at most one game in each venue slot", () => {
+    const schedule = scheduled({
+      divisions: [division("d1", teams(4)), division("d2", teams(4).map((t) => `${t}b`))],
+      venues: [venue("v1", ALTERNATE_DAYS), venue("v2", ALTERNATE_DAYS, ["18:00", "20:00"])],
+      seed: SEED,
+    });
+
+    const slotIds = schedule.games.map((g) => g.slotId);
+    expect(new Set(slotIds).size).toBe(slotIds.length);
+    for (const game of schedule.games) {
+      expect(game.slotId).toBe(`${game.venueId}-${game.date}-${game.start}`);
+    }
+  });
 });
