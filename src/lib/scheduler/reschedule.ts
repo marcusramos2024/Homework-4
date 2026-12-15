@@ -27,14 +27,32 @@ export type RescheduleInput = {
   /** Blackout dates, keyed by team ID. */
   blackouts: Record<string, DateString[]>;
   seed: number;
+  /** Cap on search steps so a hard input can't hang the caller. */
+  maxSteps?: number;
 };
 
 export type Move = { gameId: string; from: SlotRef | null; to: SlotRef };
 
 export type RescheduleError = {
   code: "NO_VALID_RESCHEDULE";
+  /** The rules that could not all be met, in a fixed order. */
   unsatisfied: ScheduleConstraint[];
+  /** The affected game the search got stuck on, when there was one. */
+  unplaced: string | null;
+  /** True if the search gave up at maxSteps rather than proving there is no answer. */
+  searchLimitReached: boolean;
 };
+
+export const DEFAULT_RESCHEDULE_MAX_STEPS = 20_000;
+
+const CONSTRAINT_ORDER: ScheduleConstraint[] = [
+  "ENOUGH_SLOTS",
+  "ONE_GAME_PER_VENUE_SLOT",
+  "ONE_GAME_PER_DAY",
+  "NO_CONSECUTIVE_DAYS",
+  "NO_BLACKOUT_DATES",
+  "LATE_SLOT_BALANCE",
+];
 
 const slotKey = (slot: SlotRef): string => `${slot.venueId}/${slot.slotId}`;
 const isLate = (slot: SlotRef): boolean => toMinutes(slot.start) >= LATE_START_MINUTES;
@@ -99,7 +117,12 @@ export function suggestReschedule(input: RescheduleInput): Result<Move[], Resche
   }
   const candidates = [...free.values()].sort((a, b) => a.day - b.day);
   if (candidates.length < affected.length) {
-    return err({ code: "NO_VALID_RESCHEDULE", unsatisfied: ["ENOUGH_SLOTS"] });
+    return err({
+      code: "NO_VALID_RESCHEDULE",
+      unsatisfied: ["ENOUGH_SLOTS"],
+      unplaced: null,
+      searchLimitReached: false,
+    });
   }
 
   // Days each team plays on: the unaffected games, then each placed affected game.
@@ -154,7 +177,15 @@ export function suggestReschedule(input: RescheduleInput): Result<Move[], Resche
     return [...candidates].sort((a, b) => cost(a) - cost(b) || a.day - b.day);
   };
 
-  /** Depth-first search over the affected games, one slot each. */
+  const maxSteps = input.maxSteps ?? DEFAULT_RESCHEDULE_MAX_STEPS;
+  let steps = 0;
+  let limitReached = false;
+  let deepest = 0;
+
+  /**
+   * Depth-first search over the affected games, one slot each, backtracking when a game has
+   * nowhere to go. Each slot tried for a game is one step.
+   */
   const place = (index: number): boolean => {
     if (index === affected.length) {
       // The date rules were kept slot by slot; late balance is a whole-division rule.
@@ -163,15 +194,24 @@ export function suggestReschedule(input: RescheduleInput): Result<Move[], Resche
       return introduced.length === 0;
     }
     const game = affected[index];
+    deepest = Math.max(deepest, index);
+    const rejected = new Set<ScheduleConstraint>();
+    let tried = 0;
     for (const candidate of orderFor(game)) {
+      if (steps >= maxSteps) {
+        limitReached = true;
+        return false;
+      }
+      steps++;
       const broken =
         (used.has(candidate.key) ? "ONE_GAME_PER_VENUE_SLOT" : null) ??
         brokenRule(game.homeTeamId, candidate.day) ??
         brokenRule(game.awayTeamId, candidate.day);
       if (broken) {
-        blockers.add(broken);
+        rejected.add(broken);
         continue;
       }
+      tried++;
       used.add(candidate.key);
       play(game.homeTeamId, candidate.day);
       play(game.awayTeamId, candidate.day);
@@ -180,12 +220,20 @@ export function suggestReschedule(input: RescheduleInput): Result<Move[], Resche
       used.delete(candidate.key);
       unplay(game.homeTeamId, candidate.day);
       unplay(game.awayTeamId, candidate.day);
+      if (limitReached) return false;
     }
+    // Dead end: remember why this game had nowhere to go.
+    if (tried === 0) rejected.forEach((rule) => blockers.add(rule));
     return false;
   };
 
   if (!place(0)) {
-    return err({ code: "NO_VALID_RESCHEDULE", unsatisfied: [...blockers] });
+    return err({
+      code: "NO_VALID_RESCHEDULE",
+      unsatisfied: CONSTRAINT_ORDER.filter((rule) => blockers.has(rule)),
+      unplaced: affected[deepest]?.id ?? null,
+      searchLimitReached: limitReached,
+    });
   }
   return ok(affected.map((game, i) => ({ gameId: game.id, from: game.slot, to: chosen[i].slot })));
 }
