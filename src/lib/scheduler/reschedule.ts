@@ -80,9 +80,14 @@ export function suggestReschedule(input: RescheduleInput): Result<Move[], Resche
     play(game.awayTeamId, day);
   }
 
+  const blackouts = new Map(
+    Object.entries(input.blackouts).map(([team, dates]) => [team, new Set(dates.map(toDayNumber))]),
+  );
+
   /** The first rule this slot breaks for this team, or null if the team can play in it. */
   const brokenRule = (team: string, day: number): ScheduleConstraint | null => {
     const teamDays = days.get(team) ?? [];
+    if (blackouts.get(team)?.has(day)) return "NO_BLACKOUT_DATES";
     if (teamDays.includes(day)) return "ONE_GAME_PER_DAY";
     if (teamDays.includes(day - 1) || teamDays.includes(day + 1)) return "NO_CONSECUTIVE_DAYS";
     return null;
