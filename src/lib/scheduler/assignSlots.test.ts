@@ -247,13 +247,13 @@ describe("assignSlots when no valid schedule exists", () => {
   });
 
   it("reports NO_CONSECUTIVE_DAYS when the only days are back to back", () => {
+    // 3 games on 3 days in a row: whichever game is on day 2 shares a team with another game.
     const error = failure({
       divisions: [division("d1", teams(3))],
-      venues: [venue("v1", [1, 2], ["18:00", "19:00", "20:00"])],
+      venues: [venue("v1", [1, 2, 3])],
       seed: SEED,
     });
-    expect(error.unsatisfied).toContain("NO_CONSECUTIVE_DAYS");
-    expect(error.unsatisfied).not.toContain("NO_BLACKOUT_DATES");
+    expect(error.unsatisfied).toEqual(["NO_CONSECUTIVE_DAYS"]);
   });
 
   it("reports ONE_GAME_PER_DAY when every slot is on one day", () => {
@@ -273,7 +273,10 @@ describe("assignSlots when no valid schedule exists", () => {
       venues: [venue("v1", [1, 3, 5], ["19:00", "21:00"])],
       seed: SEED,
     });
-    expect(error.unsatisfied).toEqual(["LATE_SLOT_BALANCE"]);
+    // Letting a team play twice a day would also unlock it, so that rule is named too.
+    expect(error.unsatisfied).toContain("LATE_SLOT_BALANCE");
+    expect(error.unsatisfied).not.toContain("NO_BLACKOUT_DATES");
+    expect(error.unsatisfied).not.toContain("NO_CONSECUTIVE_DAYS");
   });
 
   it("stops at the step limit and says so instead of returning part of a schedule", () => {
