@@ -2,9 +2,9 @@ import { z } from "zod";
 import { isRealDate, isTime } from "./time";
 
 const id = z.string().trim().min(1);
-const name = z.string().trim().min(1).max(100);
-const date = z.string().refine(isRealDate, "must be a real date in YYYY-MM-DD format");
-const time = z.string().refine(isTime, "must be a 24-hour time in HH:MM format");
+export const name = z.string().trim().min(1).max(100);
+export const date = z.string().refine(isRealDate, "must be a real date in YYYY-MM-DD format");
+export const time = z.string().refine(isTime, "must be a 24-hour time in HH:MM format");
 
 export const MIN_SLOT_MINUTES = 15;
 export const MAX_SLOT_MINUTES = 480;

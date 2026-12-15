@@ -12,6 +12,18 @@ function createClient(): PrismaClient {
   return new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
 }
 
-export const db: PrismaClient = globalForPrisma.prisma ?? createClient();
+function client(): PrismaClient {
+  globalForPrisma.prisma ??= createClient();
+  return globalForPrisma.prisma;
+}
 
-if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = db;
+// Created on first use, not on import: `next build` loads every page module (and so this
+// one) to collect page data, and CI's build has no DATABASE_URL. A missing URL still fails
+// loudly, on the first query.
+export const db: PrismaClient = new Proxy({} as PrismaClient, {
+  get(_, property) {
+    const target = client();
+    const value: unknown = Reflect.get(target, property, target);
+    return typeof value === "function" ? value.bind(target) : value;
+  },
+});
