@@ -34,7 +34,17 @@ export type RescheduleInput = {
 
 export type Move = { gameId: string; from: SlotRef | null; to: SlotRef };
 
-export type RescheduleError = {
+export type RescheduleError = NoValidReschedule | TooManyAffected;
+
+/** More games to move at once than one call will take on, so it can't tie up the server. */
+export type TooManyAffected = {
+  code: "TOO_LARGE";
+  limit: "AFFECTED_GAMES";
+  max: number;
+  actual: number;
+};
+
+export type NoValidReschedule = {
   code: "NO_VALID_RESCHEDULE";
   /** The rules that could not all be met, in a fixed order. */
   unsatisfied: ScheduleConstraint[];
@@ -45,6 +55,11 @@ export type RescheduleError = {
 };
 
 export const DEFAULT_RESCHEDULE_MAX_STEPS = 20_000;
+/**
+ * Most games one cancel or closure may move. A venue holds a handful of games a day, so this
+ * is far above real use and only bounds the search.
+ */
+export const MAX_AFFECTED_GAMES = 50;
 
 const CONSTRAINT_ORDER: ScheduleConstraint[] = [
   "ENOUGH_SLOTS",
@@ -112,6 +127,14 @@ export function suggestReschedule(input: RescheduleInput): Result<Move[], Resche
   const taken = new Set(input.games.flatMap((game) => (game.slot ? [slotKey(game.slot)] : [])));
   const free = new Map<string, Candidate>();
   for (const slot of input.freeSlots) {
+    if (input.affectedGameIds.length > MAX_AFFECTED_GAMES) {
+      return err({
+        code: "TOO_LARGE",
+        limit: "AFFECTED_GAMES",
+        max: MAX_AFFECTED_GAMES,
+        actual: input.affectedGameIds.length,
+      });
+    }
     if (!taken.has(slotKey(slot))) {
       free.set(slotKey(slot), {
         slot,

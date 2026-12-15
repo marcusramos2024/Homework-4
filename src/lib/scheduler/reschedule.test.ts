@@ -44,7 +44,7 @@ function season(overrides: Partial<RescheduleInput> = {}): RescheduleInput {
 /** gameId -> suggested slot ID; throws if there is no suggestion. */
 function moved(input: RescheduleInput): Record<string, string> {
   const result = suggestReschedule(input);
-  if (!result.ok) throw new Error(`expected suggestions, got ${result.error.unsatisfied}`);
+  if (!result.ok) throw new Error(`expected suggestions, got ${JSON.stringify(result.error)}`);
   return Object.fromEntries(result.value.map((move) => [move.gameId, move.to.slotId]));
 }
 
@@ -172,8 +172,9 @@ describe("suggestReschedule", () => {
     const result = suggestReschedule(
       season({ affectedGameIds: ["g1", "g2"], freeSlots: [slot("v1", 14), slot("v3", 8)] }),
     );
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
+    if (result.ok || result.error.code !== "NO_VALID_RESCHEDULE") {
+      throw new Error("expected NO_VALID_RESCHEDULE");
+    }
     expect(result.error.unsatisfied).toContain("ONE_GAME_PER_DAY");
     expect(result.error.unplaced).toBe("g2");
   });

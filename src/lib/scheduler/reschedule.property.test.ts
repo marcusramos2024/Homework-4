@@ -117,6 +117,7 @@ describe("suggestReschedule properties", () => {
       fc.property(anyCase, ({ input, closedSlots }) => {
         const result = suggestReschedule(input);
         if (!result.ok) {
+          if (result.error.code !== "NO_VALID_RESCHEDULE") throw new Error(result.error.code);
           expect(result.error.unsatisfied.length > 0 || result.error.searchLimitReached).toBe(true);
           return;
         }

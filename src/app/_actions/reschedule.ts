@@ -59,6 +59,10 @@ function errorState(error: RescheduleServiceError): FormState {
         "This move no longer fits the schedule rules:",
         ...error.problems.map((rule) => CONSTRAINT_TEXT[rule]),
       );
+    case "TOO_LARGE":
+      return message(
+        `That would move ${error.actual} games at once; the most is ${error.max}. Cancel games one at a time.`,
+      );
     case "NO_VALID_RESCHEDULE":
       return message(
         error.searchLimitReached
