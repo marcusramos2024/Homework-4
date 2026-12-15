@@ -266,6 +266,37 @@ describe.skipIf(!hasTestDb)("team schedule and RSVPs (US-6) against the database
       ]);
     });
 
+    it("refuses and saves nothing if the membership is removed after the auth check", async () => {
+      const gameId = await game();
+      await member("leaver", ids.league, "PLAYER", ids.home);
+      const identity: Identity = {
+        currentClerkUserId: async () => clerk("leaver"),
+        profile: async (clerkId) => ({ email: null, displayName: clerkId }),
+      };
+      const real = createAuth({ identity, store: prismaAuthStore(db) });
+      // The caller passes the role check, then loses the membership before the write.
+      const service = createRsvpService({
+        db,
+        now: () => NOW,
+        auth: {
+          requireUser: real.requireUser,
+          requireRole: async (leagueId, role) => {
+            const result = await real.requireRole(leagueId, role);
+            // The service asks for CAPTAIN, then PLAYER: remove it after the last check.
+            if (role === "PLAYER") {
+              await db.membership.deleteMany({ where: { userId: userIds.get("leaver") } });
+            }
+            return result;
+          },
+        },
+      });
+      expect(await service.setRsvp({ gameId, response: "YES" })).toEqual({
+        ok: false,
+        error: { code: "FORBIDDEN" },
+      });
+      expect(await rsvpsFor(gameId)).toEqual([]);
+    });
+
     it("ignores any team or user ID the client adds to the input", async () => {
       const gameId = await game();
       const result = await as("playerHome").setRsvp({
