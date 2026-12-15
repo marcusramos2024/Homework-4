@@ -59,6 +59,8 @@ export type RescheduleServiceError =
   | { code: "SLOT_TAKEN" }
   /** The proposed slot has started or passed. */
   | { code: "SLOT_PASSED" }
+  /** The league changed between the search and the write; try again. */
+  | { code: "STALE_INPUT" }
   /** The game is no longer waiting on this proposal. */
   | { code: "GAME_CHANGED" }
   /** The move would now break these rules (say, a blackout added since). */
@@ -101,15 +103,23 @@ export type RescheduleBoard = {
   proposals: OpenProposal[];
 };
 
-/** Audit line (A09): IDs and time only, nothing personal. */
-export type RescheduleLogEntry = {
-  event: "reschedule.proposed" | "reschedule.approved" | "reschedule.rejected";
+/** What a proposal came from: one cancelled game, or a venue closed for a day. */
+export type ProposalKind =
+  { kind: "cancel" } | { kind: "close_venue"; venueId: string; date: string };
+
+type DecisionLog = {
   leagueId: string;
   gameId: string;
   proposalId: string;
   userId: string;
   at: string;
 };
+
+/** Audit line (A09): IDs and time only, nothing personal. */
+export type RescheduleLogEntry =
+  | ({ event: "reschedule.proposed" } & ProposalKind & DecisionLog)
+  | ({ event: "reschedule.approved" | "reschedule.rejected" } & DecisionLog)
+  | { event: "reschedule.denied"; leagueId: string; userId?: string; at: string };
 
 export type RescheduleService = {
   cancelGame(input: unknown): ServiceResult<{ proposals: CreatedProposal[] }>;
@@ -127,6 +137,11 @@ type Deps = {
   auth: Pick<Auth, "requireUser" | "requireRole">;
   now?: () => Date;
   log?: (entry: RescheduleLogEntry) => void;
+  /**
+   * TEST ONLY: runs after the search and before the write transaction, so integration tests
+   * can change the league mid-cancel. src/server/reschedule.ts never passes it.
+   */
+  testOnlyAfterSearch?: () => Promise<void>;
 };
 
 const FORBIDDEN = { code: "FORBIDDEN" } as const;
@@ -252,6 +267,7 @@ export function createRescheduleService({
   auth,
   now = () => new Date(),
   log = (entry) => console.info(JSON.stringify(entry)),
+  testOnlyAfterSearch,
 }: Deps): RescheduleService {
   /** A target row that doesn't exist is answered like one in someone else's league. */
   async function missingRow(): ServiceResult<never> {
@@ -273,49 +289,102 @@ export function createRescheduleService({
    * the affected games can be moved, asks the pure rescheduler for slots, then marks the
    * games CANCELLED and writes one PROPOSED proposal each. Nothing moves.
    */
+  /** Logs a denied attempt (A09). The user ID is included when the caller is signed in. */
+  async function denied(leagueId: string, error: AuthError): Promise<void> {
+    const user = error.code === "FORBIDDEN" ? await auth.requireUser() : null;
+    log({
+      event: "reschedule.denied",
+      leagueId,
+      ...(user?.ok ? { userId: user.value.id } : {}),
+      at: now().toISOString(),
+    });
+  }
+
+  /**
+   * Everything a cancel or closure reads, with the checks that refuse it. Run once without a
+   * lock for the search, and again under the league lock to make sure nothing changed.
+   */
+  async function readProposalState(
+    client: Prisma.TransactionClient,
+    leagueId: string,
+    at: Date,
+    affectedIn: (client: Prisma.TransactionClient) => Promise<string[]>,
+    closed: (slot: SlotRef) => boolean,
+  ) {
+    const league = await client.league.findUnique({
+      where: { id: leagueId },
+      select: { publishedAt: true },
+    });
+    if (!league) throw new Abort(FORBIDDEN);
+    if (!league.publishedAt) throw new Abort({ code: "NOT_PUBLISHED" });
+
+    const affectedIds = await affectedIn(client);
+    if (affectedIds.length === 0) throw new Abort({ code: "NOTHING_TO_MOVE" });
+    const affected = await client.game.findMany({
+      where: { id: { in: affectedIds } },
+      orderBy: { id: "asc" },
+      select: {
+        id: true,
+        status: true,
+        published: true,
+        _count: { select: { scoreReports: true } },
+      },
+    });
+    for (const game of affected) {
+      if (!game.published) throw new Abort({ code: "NOT_PUBLISHED" });
+      if (game.status !== "SCHEDULED") {
+        throw new Abort({ code: "NOT_SCHEDULED", status: game.status });
+      }
+      if (game._count.scoreReports > 0) throw new Abort({ code: "HAS_SCORE_REPORT" });
+    }
+
+    const { snapshot } = await loadPlan(client, leagueId);
+    const free = (await loadFreeSlots(client, leagueId, at)).filter((slot) => !closed(slot));
+    return {
+      affectedIds,
+      snapshot,
+      free,
+      fingerprint: JSON.stringify([affectedIds, affected, snapshot, free]),
+    };
+  }
+
+  /**
+   * Shared by cancel and close, in three steps like generateSchedule: read and search without
+   * a lock; then, in a short transaction under the league lock, read again and refuse with
+   * STALE_INPUT if anything the search saw changed; then mark the games CANCELLED and write
+   * one PROPOSED proposal each. Nothing moves.
+   */
   async function propose(
     leagueId: string,
     userId: string,
     reasonText: string | undefined,
-    affectedIn: (tx: Prisma.TransactionClient) => Promise<string[]>,
+    kind: ProposalKind,
+    affectedIn: (client: Prisma.TransactionClient) => Promise<string[]>,
     closed: (slot: SlotRef) => boolean,
   ): ServiceResult<{ proposals: CreatedProposal[] }> {
     const at = now();
+
+    // 1. Read and search, no lock held.
+    const state = await run(() => readProposalState(db, leagueId, at, affectedIn, closed));
+    if (!state.ok) return state;
+    const { affectedIds, snapshot, free, fingerprint } = state.value;
+    const suggestion = suggestReschedule({
+      ...snapshot,
+      affectedGameIds: affectedIds,
+      freeSlots: free,
+      seed: seedFromString([...affectedIds].sort().join("|")),
+    });
+    if (!suggestion.ok) return suggestion;
+    await testOnlyAfterSearch?.();
+
+    // 2. Lock, re-check, write.
     const result = await run(() =>
       db.$transaction(async (tx) => {
         const locked = await lockLeague(tx, leagueId);
         if (!locked) throw new Abort(FORBIDDEN);
-        if (!locked.publishedAt) throw new Abort({ code: "NOT_PUBLISHED" });
-
-        const affectedIds = await affectedIn(tx);
-        if (affectedIds.length === 0) throw new Abort({ code: "NOTHING_TO_MOVE" });
         await lockGames(tx, affectedIds);
-        const affected = await tx.game.findMany({
-          where: { id: { in: affectedIds } },
-          select: {
-            id: true,
-            status: true,
-            published: true,
-            _count: { select: { scoreReports: true } },
-          },
-        });
-        for (const game of affected) {
-          if (!game.published) throw new Abort({ code: "NOT_PUBLISHED" });
-          if (game.status !== "SCHEDULED") {
-            throw new Abort({ code: "NOT_SCHEDULED", status: game.status });
-          }
-          if (game._count.scoreReports > 0) throw new Abort({ code: "HAS_SCORE_REPORT" });
-        }
-
-        const { snapshot } = await loadPlan(tx, leagueId);
-        const free = (await loadFreeSlots(tx, leagueId, at)).filter((slot) => !closed(slot));
-        const suggestion = suggestReschedule({
-          ...snapshot,
-          affectedGameIds: affectedIds,
-          freeSlots: free,
-          seed: seedFromString([...affectedIds].sort().join("|")),
-        });
-        if (!suggestion.ok) throw new Abort(suggestion.error);
+        const current = await readProposalState(tx, leagueId, at, affectedIn, closed);
+        if (current.fingerprint !== fingerprint) throw new Abort({ code: "STALE_INPUT" });
 
         const created: CreatedProposal[] = [];
         for (const move of suggestion.value) {
@@ -343,6 +412,7 @@ export function createRescheduleService({
     for (const proposal of result.value.proposals) {
       log({
         event: "reschedule.proposed",
+        ...kind,
         leagueId,
         gameId: proposal.gameId,
         proposalId: proposal.proposalId,
@@ -361,12 +431,16 @@ export function createRescheduleService({
     const game = await db.game.findUnique({ where: { id: gameId }, select: { leagueId: true } });
     if (!game) return missingRow();
     const caller = await auth.requireRole(game.leagueId, "COORDINATOR");
-    if (!caller.ok) return caller;
+    if (!caller.ok) {
+      await denied(game.leagueId, caller.error);
+      return caller;
+    }
 
     return propose(
       game.leagueId,
       caller.value.user.id,
       parsed.data.reason,
+      { kind: "cancel" },
       async () => [gameId],
       () => false,
     );
@@ -380,19 +454,24 @@ export function createRescheduleService({
     const venue = await db.venue.findUnique({ where: { id: venueId }, select: { leagueId: true } });
     if (!venue) return missingRow();
     const caller = await auth.requireRole(venue.leagueId, "COORDINATOR");
-    if (!caller.ok) return caller;
+    if (!caller.ok) {
+      await denied(venue.leagueId, caller.error);
+      return caller;
+    }
 
     return propose(
       venue.leagueId,
       caller.value.user.id,
       parsed.data.reason,
+      { kind: "close_venue", venueId, date },
       async (tx) => {
-        // Every game on the schedule at this venue that day; cancelled ones are already off.
+        // Every scheduled game at this venue that day. Cancelled ones are already off the
+        // schedule and completed ones were played, so both are left alone.
         const games = await tx.game.findMany({
           where: {
             leagueId: venue.leagueId,
             published: true,
-            status: { not: "CANCELLED" },
+            status: "SCHEDULED",
             timeSlot: { venueId, date: new Date(`${date}T00:00:00Z`) },
           },
           orderBy: { id: "asc" },
@@ -414,7 +493,10 @@ export function createRescheduleService({
     });
     if (!proposal) return missingRow();
     const caller = await auth.requireRole(proposal.leagueId, "COORDINATOR");
-    if (!caller.ok) return caller;
+    if (!caller.ok) {
+      await denied(proposal.leagueId, caller.error);
+      return caller;
+    }
     return ok({ proposal, userId: caller.value.user.id });
   }
 
@@ -452,6 +534,7 @@ export function createRescheduleService({
         // Every write that assigns games to slots takes the league lock (see leagueLock.ts).
         const locked = await lockLeague(tx, proposal.leagueId);
         if (!locked) throw new Abort(FORBIDDEN);
+        if (!locked.publishedAt) throw new Abort({ code: "NOT_PUBLISHED" });
         await lockGames(tx, [proposal.gameId]);
 
         const current = await tx.rescheduleProposal.findUniqueOrThrow({
@@ -463,8 +546,9 @@ export function createRescheduleService({
         }
         const game = await tx.game.findUniqueOrThrow({
           where: { id: proposal.gameId },
-          select: { status: true },
+          select: { status: true, published: true },
         });
+        if (!game.published) throw new Abort({ code: "NOT_PUBLISHED" });
         if (game.status !== "CANCELLED") throw new Abort({ code: "GAME_CHANGED" });
 
         const target = await tx.timeSlot.findUniqueOrThrow({
@@ -513,6 +597,7 @@ export function createRescheduleService({
       db.$transaction(async (tx) => {
         const locked = await lockLeague(tx, proposal.leagueId);
         if (!locked) throw new Abort(FORBIDDEN);
+        if (!locked.publishedAt) throw new Abort({ code: "NOT_PUBLISHED" });
         await lockGames(tx, [proposal.gameId]);
         await decide(tx, proposal.id, "REJECTED", userId, at);
         // With no open proposal left, the game stays cancelled and gives up its old slot.

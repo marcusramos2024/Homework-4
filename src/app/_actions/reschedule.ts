@@ -52,6 +52,8 @@ function errorState(error: RescheduleServiceError): FormState {
       return message("Another game is in that slot now. Reject this proposal and cancel again.");
     case "SLOT_PASSED":
       return message("That slot has already started. Reject this proposal.");
+    case "STALE_INPUT":
+      return message("The schedule changed while new times were being found. Try again.");
     case "GAME_CHANGED":
       return message("This game changed since the proposal was made.");
     case "STALE_PROPOSAL":
