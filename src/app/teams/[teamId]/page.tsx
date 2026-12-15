@@ -4,6 +4,7 @@ import { forbidden, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ActionForm } from "@/components/ActionForm";
 import { Field } from "@/components/Field";
+import { TeamScores } from "@/components/TeamScores";
 import { blackouts, type TeamBlackouts } from "@/server/blackouts";
 import { addBlackoutAction, removeBlackoutAction } from "../actions";
 
@@ -51,7 +52,8 @@ async function Team({ params }: { params: Promise<{ teamId: string }> }) {
 
       <BlackoutsSection team={team} />
 
-      {/* TODO(#14): score reporting section goes here */}
+      {/* Rendered only after the captain check above; it loads and authorizes its own data. */}
+      <TeamScores teamId={teamId} />
     </div>
   );
 }

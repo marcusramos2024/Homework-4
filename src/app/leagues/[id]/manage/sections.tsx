@@ -17,16 +17,31 @@ import {
 // Sections of the coordinator's manage page. Every form posts to a server action that
 // re-checks the coordinator role against the row being changed; IDs bound here are just
 // targets, never trusted for authorization.
+// Once the schedule is published the service refuses every setup edit (LEAGUE_PUBLISHED), so
+// the forms are shown disabled and the "add" forms are hidden. That is only a convenience.
 
 type Props = { league: ManagedLeague };
 
-function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+function Section({
+  id,
+  title,
+  locked,
+  children,
+}: {
+  id: string;
+  title: string;
+  locked: boolean;
+  children: ReactNode;
+}) {
   return (
     <section aria-labelledby={id} className="flex flex-col gap-4">
       <h2 id={id} className="text-lg font-semibold">
         {title}
       </h2>
-      {children}
+      {/* A disabled fieldset disables every input and button inside it, nested forms included. */}
+      <fieldset disabled={locked} className="contents">
+        {children}
+      </fieldset>
     </section>
   );
 }
@@ -35,7 +50,7 @@ const card = "rounded-lg border border-black/10 p-4 dark:border-white/15";
 
 export function LeagueDetailsSection({ league }: Props) {
   return (
-    <Section id="details-heading" title="League details">
+    <Section id="details-heading" title="League details" locked={league.published}>
       <ActionForm
         action={updateLeagueAction.bind(null, league.id)}
         submitLabel="Save details"
@@ -77,7 +92,7 @@ export function LeagueDetailsSection({ league }: Props) {
 
 export function DivisionsSection({ league }: Props) {
   return (
-    <Section id="divisions-heading" title="Divisions and teams">
+    <Section id="divisions-heading" title="Divisions and teams" locked={league.published}>
       {league.divisions.map((division) => (
         <div key={division.id} className={`${card} flex flex-col gap-4`}>
           <ActionForm action={renameDivisionAction.bind(null, division.id)} submitLabel="Rename">
@@ -112,38 +127,42 @@ export function DivisionsSection({ league }: Props) {
                 />
               </ActionForm>
             ))}
-            <ActionForm
-              action={addTeamAction.bind(null, division.id)}
-              submitLabel="Add team"
-              resetOnSuccess
-            >
-              <Field
-                label="New team"
-                name="name"
-                placeholder="Team name"
-                required
-                maxLength={100}
-                className="min-w-48 flex-1"
-              />
-            </ActionForm>
+            {!league.published && (
+              <ActionForm
+                action={addTeamAction.bind(null, division.id)}
+                submitLabel="Add team"
+                resetOnSuccess
+              >
+                <Field
+                  label="New team"
+                  name="name"
+                  placeholder="Team name"
+                  required
+                  maxLength={100}
+                  className="min-w-48 flex-1"
+                />
+              </ActionForm>
+            )}
           </div>
         </div>
       ))}
 
-      <ActionForm
-        action={addDivisionAction.bind(null, league.id)}
-        submitLabel="Add division"
-        resetOnSuccess
-      >
-        <Field
-          label="New division"
-          name="name"
-          placeholder="e.g. Competitive"
-          required
-          maxLength={100}
-          className="min-w-48 flex-1"
-        />
-      </ActionForm>
+      {!league.published && (
+        <ActionForm
+          action={addDivisionAction.bind(null, league.id)}
+          submitLabel="Add division"
+          resetOnSuccess
+        >
+          <Field
+            label="New division"
+            name="name"
+            placeholder="e.g. Competitive"
+            required
+            maxLength={100}
+            className="min-w-48 flex-1"
+          />
+        </ActionForm>
+      )}
     </Section>
   );
 }
@@ -170,7 +189,7 @@ function SlotFields({ slot }: { slot?: ManagedLeague["venues"][number]["slots"][
 
 export function VenuesSection({ league }: Props) {
   return (
-    <Section id="venues-heading" title="Venues and time slots">
+    <Section id="venues-heading" title="Venues and time slots" locked={league.published}>
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
         Times are local to {league.timeZone}. Slots must fall between {league.seasonStart} and{" "}
         {league.seasonEnd}, and slots at the same venue can&apos;t overlap.
@@ -201,31 +220,35 @@ export function VenuesSection({ league }: Props) {
                 <SlotFields slot={slot} />
               </ActionForm>
             ))}
-            <ActionForm
-              action={addTimeSlotAction.bind(null, venue.id)}
-              submitLabel="Add slot"
-              resetOnSuccess
-            >
-              <SlotFields />
-            </ActionForm>
+            {!league.published && (
+              <ActionForm
+                action={addTimeSlotAction.bind(null, venue.id)}
+                submitLabel="Add slot"
+                resetOnSuccess
+              >
+                <SlotFields />
+              </ActionForm>
+            )}
           </div>
         </div>
       ))}
 
-      <ActionForm
-        action={addVenueAction.bind(null, league.id)}
-        submitLabel="Add venue"
-        resetOnSuccess
-      >
-        <Field
-          label="New venue"
-          name="name"
-          placeholder="e.g. Marino Court 1"
-          required
-          maxLength={100}
-          className="min-w-48 flex-1"
-        />
-      </ActionForm>
+      {!league.published && (
+        <ActionForm
+          action={addVenueAction.bind(null, league.id)}
+          submitLabel="Add venue"
+          resetOnSuccess
+        >
+          <Field
+            label="New venue"
+            name="name"
+            placeholder="e.g. Marino Court 1"
+            required
+            maxLength={100}
+            className="min-w-48 flex-1"
+          />
+        </ActionForm>
+      )}
     </Section>
   );
 }

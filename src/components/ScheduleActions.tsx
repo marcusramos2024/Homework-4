@@ -1,23 +1,51 @@
 "use client";
 
 import { useActionState } from "react";
+import { useFormStatus } from "react-dom";
 import {
   generateScheduleAction,
   publishScheduleAction,
   type ScheduleActionState,
 } from "@/app/_actions/schedule";
+import { runScheduleIntent } from "./scheduleIntent";
 
 const idle: ScheduleActionState = { status: "idle" };
+
+// Both buttons share one action state, so the message is always the latest action's result.
+const scheduleAction = runScheduleIntent.bind(null, {
+  generate: generateScheduleAction,
+  publish: publishScheduleAction,
+});
+
+/** A submit button that names its intent and shows its own pending label. */
+function IntentButton({
+  intent,
+  label,
+  pendingLabel,
+  disabled,
+  className,
+}: {
+  intent: "generate" | "publish";
+  label: string;
+  pendingLabel: string;
+  disabled: boolean;
+  className: string;
+}) {
+  const { pending, data } = useFormStatus();
+  const mine = pending && data?.get("intent") === intent;
+  return (
+    <button type="submit" name="intent" value={intent} disabled={disabled} className={className}>
+      {mine ? pendingLabel : label}
+    </button>
+  );
+}
 
 /**
  * Generate and Publish buttons for a league's coordinator. Hiding these is only a
  * convenience: the server actions check the COORDINATOR role themselves.
  */
 export function ScheduleActions({ leagueId, published }: { leagueId: string; published: boolean }) {
-  const [generated, generate, generating] = useActionState(generateScheduleAction, idle);
-  const [publishedState, publish, publishing] = useActionState(publishScheduleAction, idle);
-  const busy = generating || publishing;
-  const latest = publishedState.status !== "idle" ? publishedState : generated;
+  const [latest, run, busy] = useActionState(scheduleAction, idle);
 
   if (published) {
     return (
@@ -29,28 +57,23 @@ export function ScheduleActions({ leagueId, published }: { leagueId: string; pub
 
   return (
     <section className="flex flex-col gap-3" aria-label="Schedule actions">
-      <div className="flex flex-col gap-2 sm:flex-row">
-        <form action={generate}>
-          <input type="hidden" name="leagueId" value={leagueId} />
-          <button
-            type="submit"
-            disabled={busy}
-            className="w-full rounded-full border border-black/10 px-5 py-2 text-sm font-medium disabled:opacity-50 sm:w-auto dark:border-white/15"
-          >
-            {generating ? "Generating..." : "Generate schedule"}
-          </button>
-        </form>
-        <form action={publish}>
-          <input type="hidden" name="leagueId" value={leagueId} />
-          <button
-            type="submit"
-            disabled={busy}
-            className="w-full rounded-full bg-foreground px-5 py-2 text-sm font-medium text-background disabled:opacity-50 sm:w-auto"
-          >
-            {publishing ? "Publishing..." : "Publish schedule"}
-          </button>
-        </form>
-      </div>
+      <form action={run} className="flex flex-col gap-2 sm:flex-row">
+        <input type="hidden" name="leagueId" value={leagueId} />
+        <IntentButton
+          intent="generate"
+          label="Generate schedule"
+          pendingLabel="Generating..."
+          disabled={busy}
+          className="w-full rounded-full border border-black/10 px-5 py-2 text-sm font-medium disabled:opacity-50 sm:w-auto dark:border-white/15"
+        />
+        <IntentButton
+          intent="publish"
+          label="Publish schedule"
+          pendingLabel="Publishing..."
+          disabled={busy}
+          className="w-full rounded-full bg-foreground px-5 py-2 text-sm font-medium text-background disabled:opacity-50 sm:w-auto"
+        />
+      </form>
 
       {latest.status !== "idle" && (
         <div

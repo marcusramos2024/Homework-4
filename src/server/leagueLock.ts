@@ -3,10 +3,12 @@ import type { Prisma } from "@/generated/prisma/client";
 export type LockedLeague = { publishedAt: Date | null };
 
 /**
- * Locks the league row until the transaction ends, so setup edits, blackout edits,
- * generating and publishing for one league run one at a time. Returns the league's
- * publishedAt as read under the lock, or null if the league doesn't exist. Anything that
- * must not change after publish checks publishedAt from here, inside the same transaction.
+ * Locks the league row until the transaction ends, so these run one at a time per league:
+ * setup edits (leagueService, via editLocked), blackout adds and removes (blackoutService),
+ * and generating and publishing the schedule (scheduleService). Returns publishedAt as read
+ * under the lock, or null if the league doesn't exist. Each caller checks publishedAt from
+ * here, in the same transaction, so nothing can slip in after publish. Anything new that
+ * assigns games to slots (reschedule approvals) must take this lock too.
  * Tagged template: Prisma parameterizes leagueId.
  */
 export async function lockLeague(
