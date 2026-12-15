@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+import { assignSlots, type AssignInput, type SeasonSchedule, type VenueInput } from "./assignSlots";
+import { generateRoundRobin } from "./roundRobin";
+
+const SEED = 7;
+
+function teams(count: number): string[] {
+  return Array.from({ length: count }, (_, i) => `t${i}`);
+}
+
+function pairKey(a: string, b: string): string {
+  return [a, b].sort().join("|");
+}
+
+/** January 2027 dates, day 1 to 31. */
+function jan(day: number): string {
+  return `2027-01-${String(day).padStart(2, "0")}`;
+}
+
+/** One venue with a slot at each start time on every listed day. */
+function venue(id: string, days: number[], starts: string[] = ["19:00"]): VenueInput {
+  return {
+    id,
+    slots: days.flatMap((day) =>
+      starts.map((start) => ({ id: `${id}-${jan(day)}-${start}`, date: jan(day), start })),
+    ),
+  };
+}
+
+/** Every other day of January (1, 3, 5, ...), so consecutive-day rules never bite. */
+const ALTERNATE_DAYS = Array.from({ length: 16 }, (_, i) => 1 + i * 2);
+
+function division(id: string, teamIds: string[], seed = SEED) {
+  const rounds = generateRoundRobin(teamIds, seed);
+  if (!rounds.ok) throw new Error("bad test division");
+  return { id, rounds: rounds.value };
+}
+
+function scheduled(input: AssignInput): SeasonSchedule {
+  const result = assignSlots(input);
+  if (!result.ok) throw new Error(`expected a schedule, got ${JSON.stringify(result.error)}`);
+  return result.value;
+}
+
+describe("assignSlots", () => {
+  it("plays every pair of teams in a division exactly once", () => {
+    const schedule = scheduled({
+      divisions: [division("d1", teams(6))],
+      venues: [venue("v1", ALTERNATE_DAYS, ["18:00", "19:00", "20:00"])],
+      seed: SEED,
+    });
+
+    const meetings = schedule.games.map((g) => pairKey(g.homeTeamId, g.awayTeamId));
+    const expected = teams(6).flatMap((a, i) =>
+      teams(6)
+        .slice(i + 1)
+        .map((b) => pairKey(a, b)),
+    );
+    expect([...meetings].sort()).toEqual([...expected].sort());
+    expect(schedule.games.every((g) => g.divisionId === "d1")).toBe(true);
+  });
+});
