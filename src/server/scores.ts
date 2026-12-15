@@ -1,3 +1,4 @@
+import "server-only";
 import type { Result } from "@/lib/result";
 import type { Score } from "@/lib/scores/rules";
 import {
