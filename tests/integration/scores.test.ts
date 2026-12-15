@@ -179,6 +179,19 @@ describe.skipIf(!hasTestDb)("score reporting (US-5) against the database", () =>
       });
     });
 
+    it("logs a report with the user id and time, and nothing personal", async () => {
+      const { gameId, reportId } = await reported();
+      expect(logs).toContainEqual({
+        event: "score.reported",
+        leagueId: ids.league,
+        gameId,
+        reportId,
+        userId: userIds.get("capHome"),
+        at: NOW.toISOString(),
+      });
+      expect(JSON.stringify(logs)).not.toContain("@example.edu");
+    });
+
     it("lets the away captain report", async () => {
       const gameId = await game();
       const result = await as("capAway").reportScore({ gameId, homeScore: 0, awayScore: 1 });
@@ -312,6 +325,14 @@ describe.skipIf(!hasTestDb)("score reporting (US-5) against the database", () =>
         homeScore: 3,
         awayScore: 1,
         status: "COMPLETED",
+      });
+      expect(logs).toContainEqual({
+        event: "score.confirmed",
+        leagueId: ids.league,
+        gameId,
+        reportId,
+        userId: userIds.get("capAway"),
+        at: NOW.toISOString(),
       });
     });
 
