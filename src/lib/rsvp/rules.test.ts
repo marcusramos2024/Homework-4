@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rsvpTeam } from "./rules";
+import { checkRsvpOpen, rsvpTeam } from "./rules";
 
 const game = { leagueId: "league", homeTeamId: "home", awayTeamId: "away" };
 
@@ -44,5 +44,44 @@ describe("rsvpTeam", () => {
 
   it("refuses a caller with no memberships", () => {
     expect(rsvpTeam(game, [])).toEqual({ ok: false, error: { code: "NOT_ON_TEAM" } });
+  });
+});
+
+describe("checkRsvpOpen", () => {
+  const now = new Date("2027-02-01T12:00:00Z");
+  const later = new Date("2027-02-01T19:00:00Z");
+  const open = { published: true, status: "SCHEDULED" as const, startsAt: later };
+  const closed = (reason: string) => ({ ok: false, error: { code: "RSVP_CLOSED", reason } });
+
+  it("accepts a published, scheduled game that hasn't started", () => {
+    expect(checkRsvpOpen(open, now)).toEqual({ ok: true, value: undefined });
+  });
+
+  it("still accepts a change a minute before the start", () => {
+    expect(checkRsvpOpen(open, new Date(later.getTime() - 60_000)).ok).toBe(true);
+  });
+
+  it("closes at the start time", () => {
+    expect(checkRsvpOpen(open, later)).toEqual(closed("STARTED"));
+  });
+
+  it("refuses a game that has already started", () => {
+    expect(checkRsvpOpen(open, new Date(later.getTime() + 60_000))).toEqual(closed("STARTED"));
+  });
+
+  it("refuses an unpublished game", () => {
+    expect(checkRsvpOpen({ ...open, published: false }, now)).toEqual(closed("NOT_PUBLISHED"));
+  });
+
+  it("refuses a cancelled game", () => {
+    expect(checkRsvpOpen({ ...open, status: "CANCELLED" }, now)).toEqual(closed("CANCELLED"));
+  });
+
+  it("refuses a completed game", () => {
+    expect(checkRsvpOpen({ ...open, status: "COMPLETED" }, now)).toEqual(closed("COMPLETED"));
+  });
+
+  it("refuses a game with no time slot", () => {
+    expect(checkRsvpOpen({ ...open, startsAt: null }, now)).toEqual(closed("NO_SLOT"));
   });
 });
