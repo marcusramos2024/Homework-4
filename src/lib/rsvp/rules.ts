@@ -62,3 +62,19 @@ export function parseRsvpResponse(
   const found = RSVP_RESPONSES.find((response) => response === value);
   return found ? ok(found) : err({ code: "INVALID_RESPONSE" });
 }
+
+/** What the captain sees for one game: yes and no counts against the sport's minimum. */
+export type Turnout = { yes: number; no: number; minimum: number; belowMinimum: boolean };
+
+/**
+ * Counts one team's responses for one game. Only YES counts toward the minimum roster size;
+ * anything else (NO, or a MAYBE row written outside the app) does not.
+ */
+export function turnout(
+  responses: readonly ("YES" | "NO" | "MAYBE")[],
+  minRosterSize: number,
+): Turnout {
+  const yes = responses.filter((r) => r === "YES").length;
+  const no = responses.filter((r) => r === "NO").length;
+  return { yes, no, minimum: minRosterSize, belowMinimum: yes < minRosterSize };
+}
