@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { blackouts } from "@/server/blackouts";
 import { leagues } from "@/server/leagues";
 
 export const metadata: Metadata = { title: "Dashboard · Fixture" };
@@ -29,8 +30,11 @@ export default function DashboardPage() {
 const roleLabel = { COORDINATOR: "Coordinator", CAPTAIN: "Captain", PLAYER: "Player" } as const;
 
 async function MyLeagues() {
-  const result = await leagues.listMyLeagues();
-  if (!result.ok) redirect("/sign-in");
+  const [result, captainTeams] = await Promise.all([
+    leagues.listMyLeagues(),
+    blackouts.listMyCaptainTeams(),
+  ]);
+  if (!result.ok || !captainTeams.ok) redirect("/sign-in");
 
   if (result.value.length === 0) {
     return (
@@ -60,6 +64,17 @@ async function MyLeagues() {
                 {roleLabel[role]}
               </span>
             ))}
+            {captainTeams.value
+              .filter((team) => team.leagueId === league.id)
+              .map((team) => (
+                <Link
+                  key={team.teamId}
+                  href={`/teams/${team.teamId}`}
+                  className="text-sm font-medium underline underline-offset-4"
+                >
+                  {team.teamName}
+                </Link>
+              ))}
             {league.roles.includes("COORDINATOR") && (
               <Link
                 href={`/leagues/${league.id}/manage`}

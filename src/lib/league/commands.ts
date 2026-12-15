@@ -45,3 +45,6 @@ export function splitLines(text: string): string[] {
     .map((line) => line.trim())
     .filter((line) => line.length > 0);
 }
+
+/** US-2: one blackout date for a team, YYYY-MM-DD in the league's time zone. */
+export const blackoutInputSchema = z.object({ date });
