@@ -39,8 +39,10 @@ export type Score = { homeScore: number; awayScore: number };
 
 /** Both scores must be whole numbers from 0 to MAX_SCORE. */
 export function checkScore(
-  _homeScore: number,
-  _awayScore: number,
+  homeScore: number,
+  awayScore: number,
 ): Result<Score, { code: "INVALID_SCORE" }> {
-  throw new Error("not implemented");
+  const valid = (n: number) => Number.isInteger(n) && n >= 0 && n <= MAX_SCORE;
+  if (!valid(homeScore) || !valid(awayScore)) return err({ code: "INVALID_SCORE" });
+  return ok({ homeScore, awayScore });
 }
