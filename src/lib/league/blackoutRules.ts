@@ -20,6 +20,8 @@ export type BlackoutState = {
 
 /** Problems with adding `date` to a team's blackouts; empty when it can be saved. */
 export function addBlackoutProblems(state: BlackoutState, date: DateString): BlackoutProblem[] {
+  // Published blackouts are final; nothing else about the date matters then.
+  if (state.published) return [{ code: "LEAGUE_PUBLISHED" }];
   const problems: BlackoutProblem[] = [];
   // YYYY-MM-DD strings sort the same way the dates do.
   if (date < state.season.start || date > state.season.end) {
@@ -36,6 +38,5 @@ export function addBlackoutProblems(state: BlackoutState, date: DateString): Bla
 
 /** Problems with removing one of a team's blackouts; empty when it can be removed. */
 export function removeBlackoutProblems(state: Pick<BlackoutState, "published">): BlackoutProblem[] {
-  void state;
-  return [];
+  return state.published ? [{ code: "LEAGUE_PUBLISHED" }] : [];
 }
