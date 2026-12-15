@@ -13,7 +13,8 @@ export async function runScheduleIntent(
   previous: ScheduleActionState,
   formData: FormData,
 ): Promise<ScheduleActionState> {
-  void intents;
-  void formData;
-  return previous;
+  const intent = formData.get("intent");
+  if (intent === "generate") return intents.generate(previous, formData);
+  if (intent === "publish") return intents.publish(previous, formData);
+  return { status: "error", message: "That request was not valid.", unsatisfied: [] };
 }
