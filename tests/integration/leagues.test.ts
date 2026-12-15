@@ -374,6 +374,74 @@ describe.skipIf(!hasTestDb)("league setup service (US-1)", () => {
     });
   });
 
+  describe("changes that would bypass scheduling rules", () => {
+    it("moves slot UTC instants when the time zone changes and no games exist", async () => {
+      const created = await as("zoner").createLeague({
+        ...basics,
+        name: `Zone ${run}`,
+        divisions: ["Open"],
+      });
+      if (!created.ok) throw new Error("setup failed");
+      const leagueId = created.value.id;
+      const venue = await as("zoner").addVenue(leagueId, { name: "Court" });
+      if (!venue.ok) throw new Error("setup failed");
+      const slot = await as("zoner").addTimeSlot(venue.value.id, {
+        date: "2027-02-01",
+        start: "19:00",
+        durationMinutes: 60,
+      });
+      if (!slot.ok) throw new Error("setup failed");
+
+      const result = await as("zoner").updateLeague(leagueId, {
+        ...basics,
+        name: `Zone ${run}`,
+        timeZone: "America/Los_Angeles",
+      });
+      expect(result.ok).toBe(true);
+      const row = await db.timeSlot.findUniqueOrThrow({ where: { id: slot.value.id } });
+      expect(row.start).toBe("19:00");
+      expect(row.startsAt.toISOString()).toBe("2027-02-02T03:00:00.000Z");
+    });
+
+    it("refuses to edit a slot that has a game (reschedules go through a proposal)", async () => {
+      const teamB = await db.team.create({
+        data: { leagueId: ids.leagueA, divisionId: ids.divisionA, name: `B ${run}` },
+      });
+      const slot = await as("coordA").addTimeSlot(ids.venueA, {
+        date: "2027-03-01",
+        start: "19:00",
+        durationMinutes: 60,
+      });
+      if (!slot.ok) throw new Error("setup failed");
+      await db.game.create({
+        data: {
+          leagueId: ids.leagueA,
+          divisionId: ids.divisionA,
+          homeTeamId: ids.teamA1,
+          awayTeamId: teamB.id,
+          timeSlotId: slot.value.id,
+          round: 1,
+        },
+      });
+
+      const result = await as("coordA").updateTimeSlot(slot.value.id, {
+        date: "2027-03-02",
+        start: "19:00",
+        durationMinutes: 60,
+      });
+      expect(result.ok || result.error.code).toBe("INVALID");
+      const row = await db.timeSlot.findUniqueOrThrow({ where: { id: slot.value.id } });
+      expect(row.date.toISOString().slice(0, 10)).toBe("2027-03-01");
+
+      // With a game in the league, the time zone is locked too.
+      const zone = await as("coordA").updateLeague(ids.leagueA, {
+        ...basics,
+        timeZone: "America/Chicago",
+      });
+      expect(zone.ok || zone.error.code).toBe("INVALID");
+    });
+  });
+
   describe("reads", () => {
     it("lists only the caller's leagues, with their role", async () => {
       const result = await as("captainA1").listMyLeagues();
