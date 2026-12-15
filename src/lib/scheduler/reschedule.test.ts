@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { suggestReschedule, type RescheduleInput, type SlotRef } from "./reschedule";
+import {
+  introducedProblems,
+  suggestReschedule,
+  type RescheduleInput,
+  type SlotRef,
+} from "./reschedule";
 
 /** January 2027 dates, day 1 to 31. */
 function jan(day: number): string {
@@ -205,5 +210,35 @@ describe("suggestReschedule", () => {
       freeSlots: [...input.freeSlots].reverse(),
     };
     expect(moved(shuffledInput)).toEqual(moved(input));
+  });
+});
+
+describe("introducedProblems", () => {
+  const withSlot = (input: RescheduleInput, gameId: string, to: SlotRef | null) => ({
+    ...input,
+    games: input.games.map((g) => (g.id === gameId ? { ...g, slot: to } : g)),
+  });
+
+  it("is empty when a move keeps every rule", () => {
+    const before = season();
+    expect(introducedProblems(before, withSlot(before, "g1", slot("v1", 14)))).toEqual([]);
+  });
+
+  it("names the rules a move breaks", () => {
+    const before = season();
+    expect(introducedProblems(before, withSlot(before, "g1", slot("v3", 8)))).toEqual([
+      "ONE_GAME_PER_DAY",
+    ]);
+    expect(introducedProblems(before, withSlot(before, "g1", slot("v2", 11)))).toEqual([
+      "ONE_GAME_PER_VENUE_SLOT",
+      "ONE_GAME_PER_DAY",
+    ]);
+  });
+
+  it("ignores games with no slot and problems that were there before", () => {
+    const before = withSlot(season(), "g2", null);
+    expect(introducedProblems(before, before)).toEqual([]);
+    const broken = { ...season(), blackouts: { a: [jan(5)] } };
+    expect(introducedProblems(broken, withSlot(broken, "g2", slot("v2", 14)))).toEqual([]);
   });
 });
