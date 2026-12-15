@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkReportable, reportingSide } from "./rules";
+import { checkReportable, checkScore, MAX_SCORE, reportingSide } from "./rules";
 
 const game = { homeTeamId: "home", awayTeamId: "away" };
 
@@ -52,5 +52,26 @@ describe("checkReportable", () => {
       ok: false,
       error: { code: "NOT_REPORTABLE", reason: "NO_SLOT" },
     });
+  });
+});
+
+describe("checkScore", () => {
+  it("accepts non-negative integers up to the cap", () => {
+    expect(checkScore(0, 0)).toEqual({ ok: true, value: { homeScore: 0, awayScore: 0 } });
+    expect(checkScore(MAX_SCORE, 42)).toEqual({
+      ok: true,
+      value: { homeScore: MAX_SCORE, awayScore: 42 },
+    });
+  });
+
+  it.each([
+    [-1, 0],
+    [0, -3],
+    [1.5, 2],
+    [2, Number.NaN],
+    [Number.POSITIVE_INFINITY, 1],
+    [MAX_SCORE + 1, 0],
+  ])("rejects %s to %s", (home, away) => {
+    expect(checkScore(home, away)).toEqual({ ok: false, error: { code: "INVALID_SCORE" } });
   });
 });

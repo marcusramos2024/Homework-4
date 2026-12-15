@@ -31,3 +31,16 @@ export function checkReportable(game: GameTiming, now: Date): Result<void, NotRe
   if (now.getTime() < game.startsAt.getTime()) return no("NOT_STARTED");
   return ok(undefined);
 }
+
+/** Highest score one team can report. Far above any intramural game, low enough to catch typos. */
+export const MAX_SCORE = 999;
+
+export type Score = { homeScore: number; awayScore: number };
+
+/** Both scores must be whole numbers from 0 to MAX_SCORE. */
+export function checkScore(
+  _homeScore: number,
+  _awayScore: number,
+): Result<Score, { code: "INVALID_SCORE" }> {
+  throw new Error("not implemented");
+}
