@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { checkReportable, checkResponder, checkScore, MAX_SCORE, reportingSide } from "./rules";
+import {
+  checkPending,
+  checkReportable,
+  checkResponder,
+  checkScore,
+  MAX_SCORE,
+  reportingSide,
+} from "./rules";
 
 const game = { homeTeamId: "home", awayTeamId: "away" };
 
@@ -97,4 +104,17 @@ describe("checkResponder", () => {
       error: { code: "NOT_IN_GAME" },
     });
   });
+});
+
+describe("checkPending", () => {
+  it("allows a response to a pending report", () => {
+    expect(checkPending("PENDING")).toEqual({ ok: true, value: undefined });
+  });
+
+  it.each(["CONFIRMED", "DISPUTED", "RESOLVED"] as const)(
+    "rejects a response to a %s report",
+    (status) => {
+      expect(checkPending(status)).toEqual({ ok: false, error: { code: "NOT_PENDING", status } });
+    },
+  );
 });

@@ -60,3 +60,10 @@ export function checkResponder(
   if (teamId === report.reportingTeamId) return err({ code: "OWN_REPORT" });
   return ok(undefined);
 }
+
+export type NotPending = { code: "NOT_PENDING"; status: ReportStatus };
+
+/** Only a PENDING report can be confirmed or disputed, and only once. */
+export function checkPending(_status: ReportStatus): Result<void, NotPending> {
+  throw new Error("not implemented");
+}
