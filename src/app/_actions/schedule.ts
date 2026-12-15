@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { ScheduleConstraint } from "@/lib/scheduler/assignSlots";
 import type { SizeError } from "@/lib/scheduler/limits";
+import type { ScheduleProblem } from "@/lib/scheduler/validateSchedule";
 import { generateSchedule, publishSchedule, type ScheduleError } from "@/server/schedule";
 
 export type ScheduleActionState =
@@ -27,6 +28,11 @@ const CONSTRAINT_TEXT: Record<ScheduleConstraint, string> = {
   NO_CONSECUTIVE_DAYS: "A team can't play on back-to-back days.",
   NO_BLACKOUT_DATES: "Games can't fall on a team's blackout dates.",
   LATE_SLOT_BALANCE: "Late slots (9pm or later) must be shared evenly between teams.",
+};
+
+const PROBLEM_TEXT: Record<ScheduleProblem, string> = {
+  ...CONSTRAINT_TEXT,
+  EVERY_PAIR_ONCE: "Every pair of teams in a division must play exactly once.",
 };
 
 function failure(error: ScheduleError): ScheduleActionState {
@@ -75,8 +81,8 @@ function failure(error: ScheduleError): ScheduleActionState {
       return {
         status: "error",
         message:
-          "A blackout date added since this schedule was generated clashes with a game. Generate again, then publish.",
-        unsatisfied: [],
+          "Teams, time slots or blackouts changed since this schedule was generated, and it no longer fits. Generate again, then publish.",
+        unsatisfied: error.problems.map((rule) => PROBLEM_TEXT[rule]),
       };
     case "NO_VALID_SCHEDULE":
       return {
@@ -105,9 +111,14 @@ export async function generateScheduleAction(
   const result = await generateSchedule({ leagueId: parsed.data.leagueId });
   if (!result.ok) return failure(result.error);
   refreshPages(parsed.data.leagueId);
+  const skipped = result.value.skippedDivisions;
+  const note =
+    skipped.length > 0
+      ? ` No games for ${skipped.join(", ")}: a division needs at least 2 teams.`
+      : "";
   return {
     status: "ok",
-    message: `Generated ${result.value.games} games. Review them, then publish.`,
+    message: `Generated ${result.value.games} games. Review them, then publish.${note}`,
   };
 }
 
