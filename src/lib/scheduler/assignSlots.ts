@@ -54,6 +54,8 @@ export type AssignError = {
   unplaced: Pairing | null;
   /** True if the search gave up at maxSteps rather than proving there is no schedule. */
   searchLimitReached: boolean;
+  /** Search steps used by the whole call, diagnosis included; never more than maxSteps. */
+  stepsUsed: number;
 };
 
 /** A slot is late when it starts at or after 21:00. */
@@ -89,6 +91,9 @@ type TeamState = {
   late: number;
   remaining: number;
 };
+
+/** Steps left for the whole assignSlots call, shared by every search run in it. */
+type Budget = { remaining: number; used: number };
 
 type SearchResult =
   | { found: true; chosen: Slot[] }
@@ -143,42 +148,56 @@ export function assignSlots(input: AssignInput): Result<SeasonSchedule, AssignEr
       unsatisfied: ["ENOUGH_SLOTS"],
       unplaced: null,
       searchLimitReached: false,
+      stepsUsed: 0,
     });
   }
 
-  // Backtracking that goes wrong early can churn for a long time, so the step budget is split
-  // across a few restarts, each with a fresh seeded tie-break order. Still deterministic.
-  const stepsPerAttempt = Math.ceil((input.maxSteps ?? DEFAULT_MAX_STEPS) / RESTARTS);
-  const run = (relaxed: ScheduleConstraint | null): SearchResult => {
-    let attempt = search(pairings, slots, input.blackouts ?? {}, relaxed, stepsPerAttempt);
-    for (let i = 1; i < RESTARTS && !attempt.found && attempt.limitReached; i++) {
-      const reranked = slots.map((slot) => ({ ...slot, rank: random() }));
-      attempt = search(pairings, reranked, input.blackouts ?? {}, relaxed, stepsPerAttempt);
-    }
-    return attempt;
-  };
+  // One budget for the whole call. Half goes to finding a schedule, the rest to diagnosis.
+  const maxSteps = input.maxSteps ?? DEFAULT_MAX_STEPS;
+  const budget: Budget = { remaining: maxSteps, used: 0 };
+  const blackouts = input.blackouts ?? {};
 
-  const result = run(null);
+  // Backtracking that goes wrong early can churn for a long time, so the search budget is
+  // split across a few restarts, each with a fresh seeded tie-break order. Still deterministic.
+  // Each attempt gets at least two steps per game, so long seasons get a real try.
+  const searchBudget = Math.ceil(maxSteps / 2);
+  const perAttempt = Math.max(Math.ceil(searchBudget / RESTARTS), 2 * pairings.length);
+  let result = search(pairings, slots, blackouts, null, perAttempt, budget);
+  for (let i = 1; i < RESTARTS && !result.found && result.limitReached; i++) {
+    if (budget.used >= searchBudget) break;
+    const reranked = slots.map((slot) => ({ ...slot, rank: random() }));
+    result = search(pairings, reranked, blackouts, null, perAttempt, budget);
+  }
+
   if (result.found) {
+    const chosen = result.chosen;
     const games = pairings.map((pairing, i) => ({
       ...pairing,
-      venueId: result.chosen[i].venueId,
-      slotId: result.chosen[i].id,
-      date: result.chosen[i].date,
-      start: result.chosen[i].start,
+      venueId: chosen[i].venueId,
+      slotId: chosen[i].id,
+      date: chosen[i].date,
+      start: chosen[i].start,
     }));
     return ok({ games, byes });
   }
 
-  // Diagnosis: the rules that, dropped on their own, would let a schedule through. If no
-  // single rule is to blame, report every rule that turned slots away where the search stuck.
-  const culprits = RELAXABLE.filter((rule) => run(rule).found);
+  // Diagnosis: the rules that, dropped on their own, would let a schedule through. Each run
+  // gets an equal share of what is left of the budget. If no single rule is to blame, report
+  // every rule that turned slots away where the search stuck.
+  const culprits: ScheduleConstraint[] = [];
+  RELAXABLE.forEach((rule, i) => {
+    const share = Math.floor(budget.remaining / (RELAXABLE.length - i));
+    if (share > 0 && search(pairings, slots, blackouts, rule, share, budget).found) {
+      culprits.push(rule);
+    }
+  });
   const unsatisfied = culprits.length > 0 ? culprits : [...result.blockers];
   return err({
     code: "NO_VALID_SCHEDULE",
     unsatisfied: CONSTRAINT_ORDER.filter((rule) => unsatisfied.includes(rule)),
     unplaced: pairings[result.deepest] ?? null,
     searchLimitReached: result.limitReached,
+    stepsUsed: budget.used,
   });
 }
 
@@ -193,6 +212,7 @@ function search(
   blackouts: Record<string, DateString[]>,
   relaxed: ScheduleConstraint | null,
   maxSteps: number,
+  budget: Budget,
 ): SearchResult {
   const enforce = (rule: ScheduleConstraint): boolean => rule !== relaxed;
 
@@ -236,8 +256,8 @@ function search(
   const lateStillBalanceable = (divisionId: string): boolean => {
     if (!enforce("LATE_SLOT_BALANCE")) return true;
     const group = divisionTeams.get(divisionId) ?? [];
-    const most = Math.max(...group.map((t) => t.late));
-    const leastReachable = Math.min(...group.map((t) => t.late + t.remaining));
+    const most = group.reduce((max, t) => Math.max(max, t.late), 0);
+    const leastReachable = group.reduce((min, t) => Math.min(min, t.late + t.remaining), Infinity);
     return most <= leastReachable + 1;
   };
 
@@ -256,19 +276,15 @@ function search(
     if (slot.late) team.late += direction;
   };
 
-  const place = (index: number): boolean => {
-    if (index === pairings.length) return true;
-    if (++steps > maxSteps) {
-      limitReached = true;
-      return false;
-    }
-    deepest = Math.max(deepest, index);
-
+  /** Candidate slots for one game, best first, and the rules that ruled the others out. */
+  const candidatesFor = (
+    index: number,
+  ): { candidates: Slot[]; rejected: Set<ScheduleConstraint> } => {
     const pairing = pairings[index];
     const home = teamOf(pairing.homeTeamId);
     const away = teamOf(pairing.awayTeamId);
     const division = divisionTeams.get(pairing.divisionId) ?? [];
-    const fewestLate = Math.min(...division.map((t) => t.late));
+    const fewestLate = division.reduce((min, t) => Math.min(min, t.late), Infinity);
     // A late slot is only "free" for two teams that both sit at the division's fewest late
     // games: giving it to them keeps max - min <= 1 with no lookahead. Anyone else tries every
     // other slot first, even on a later day, and only falls back to a late one if they must.
@@ -294,28 +310,73 @@ function search(
         sameDayOrder(a) - sameDayOrder(b) ||
         a.rank - b.rank,
     );
+    return { candidates, rejected };
+  };
 
-    let lateBlocked = false;
-    for (const slot of candidates) {
-      used.add(slot);
-      chosen[index] = slot;
-      move(home, slot, 1);
-      move(away, slot, 1);
-      const balanceable = lateStillBalanceable(pairing.divisionId);
-      if (!balanceable) lateBlocked = true;
-      if (balanceable && place(index + 1)) return true;
+  // Iterative depth-first search with an explicit stack, so a long season can't overflow the
+  // call stack. Each frame is one game: its candidates, the next one to try, and whether
+  // a slot is currently placed for it.
+  type Frame = {
+    index: number;
+    candidates: Slot[];
+    rejected: Set<ScheduleConstraint>;
+    next: number;
+    placed: boolean;
+    lateBlocked: boolean;
+  };
+  const stack: Frame[] = [];
+
+  /** Takes a step for game `index`; false when the budget is spent. */
+  const enter = (index: number): boolean => {
+    if (steps >= maxSteps || budget.remaining <= 0) {
+      limitReached = true;
+      return false;
+    }
+    steps++;
+    budget.remaining--;
+    budget.used++;
+    deepest = Math.max(deepest, index);
+    stack.push({ index, ...candidatesFor(index), next: 0, placed: false, lateBlocked: false });
+    return true;
+  };
+
+  if (pairings.length === 0) return { found: true, chosen };
+  if (!enter(0)) return { found: false, limitReached, deepest, blockers };
+
+  while (stack.length > 0) {
+    const frame = stack[stack.length - 1];
+    const pairing = pairings[frame.index];
+    const home = teamOf(pairing.homeTeamId);
+    const away = teamOf(pairing.awayTeamId);
+
+    if (frame.placed) {
+      const slot = chosen[frame.index];
       move(home, slot, -1);
       move(away, slot, -1);
       used.delete(slot);
-      if (limitReached) return false;
+      frame.placed = false;
     }
 
-    // Dead end: remember why this game had nowhere to go.
-    if (candidates.length === 0) rejected.forEach((rule) => blockers.add(rule));
-    if (lateBlocked) blockers.add("LATE_SLOT_BALANCE");
-    return false;
-  };
+    if (frame.next < frame.candidates.length) {
+      const slot = frame.candidates[frame.next++];
+      used.add(slot);
+      chosen[frame.index] = slot;
+      move(home, slot, 1);
+      move(away, slot, 1);
+      frame.placed = true;
+      if (!lateStillBalanceable(pairing.divisionId)) {
+        frame.lateBlocked = true;
+        continue; // undone at the top of the next loop
+      }
+      if (frame.index + 1 === pairings.length) return { found: true, chosen };
+      if (!enter(frame.index + 1)) return { found: false, limitReached, deepest, blockers };
+      continue;
+    }
 
-  if (place(0)) return { found: true, chosen };
+    // Dead end: remember why this game had nowhere to go, then backtrack.
+    if (frame.candidates.length === 0) frame.rejected.forEach((rule) => blockers.add(rule));
+    if (frame.lateBlocked) blockers.add("LATE_SLOT_BALANCE");
+    stack.pop();
+  }
   return { found: false, limitReached, deepest, blockers };
 }
