@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { checkRsvpOpen, parseRsvpResponse, rsvpTeam, turnout } from "./rules";
+import {
+  checkRsvpOpen,
+  parseRsvpResponse,
+  rsvpTeam,
+  teamReader,
+  turnout,
+} from "./rules";
 
 const game = { leagueId: "league", homeTeamId: "home", awayTeamId: "away" };
 
@@ -142,5 +148,45 @@ describe("turnout", () => {
       minimum: 2,
       belowMinimum: true,
     });
+  });
+});
+
+describe("teamReader", () => {
+  const team = { id: "home", leagueId: "league" };
+
+  it("lets the team's captain read its RSVPs, as captain", () => {
+    const grants = [{ leagueId: "league", role: "CAPTAIN" as const, teamId: "home" }];
+    expect(teamReader(team, grants)).toEqual({ ok: true, value: "CAPTAIN" });
+  });
+
+  it("lets the team's players read its RSVPs, as player", () => {
+    const grants = [{ leagueId: "league", role: "PLAYER" as const, teamId: "home" }];
+    expect(teamReader(team, grants)).toEqual({ ok: true, value: "PLAYER" });
+  });
+
+  it("reads as captain when the caller is both captain and player of the team", () => {
+    const grants = [
+      { leagueId: "league", role: "PLAYER" as const, teamId: "home" },
+      { leagueId: "league", role: "CAPTAIN" as const, teamId: "home" },
+    ];
+    expect(teamReader(team, grants)).toEqual({ ok: true, value: "CAPTAIN" });
+  });
+
+  it("refuses players and captains of other teams", () => {
+    const grants = [
+      { leagueId: "league", role: "PLAYER" as const, teamId: "away" },
+      { leagueId: "league", role: "CAPTAIN" as const, teamId: "away" },
+    ];
+    expect(teamReader(team, grants)).toEqual({ ok: false, error: { code: "NOT_ON_TEAM" } });
+  });
+
+  it("refuses the league's coordinator: RSVPs are for the team only", () => {
+    const grants = [{ leagueId: "league", role: "COORDINATOR" as const, teamId: null }];
+    expect(teamReader(team, grants)).toEqual({ ok: false, error: { code: "NOT_ON_TEAM" } });
+  });
+
+  it("ignores a membership in another league", () => {
+    const grants = [{ leagueId: "elsewhere", role: "CAPTAIN" as const, teamId: "home" }];
+    expect(teamReader(team, grants)).toEqual({ ok: false, error: { code: "NOT_ON_TEAM" } });
   });
 });
