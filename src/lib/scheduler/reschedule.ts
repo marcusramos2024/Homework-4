@@ -2,6 +2,7 @@ import { toDayNumber, toMinutes } from "../league/time";
 import type { DateString, TimeString } from "../league/types";
 import { err, ok, type Result } from "../result";
 import { LATE_START_MINUTES, type ScheduleConstraint } from "./assignSlots";
+import { mulberry32 } from "./random";
 import { validateSchedule, type ScheduleProblem } from "./validateSchedule";
 
 export type SlotRef = { venueId: string; slotId: string; date: DateString; start: TimeString };
@@ -54,6 +55,8 @@ const CONSTRAINT_ORDER: ScheduleConstraint[] = [
   "LATE_SLOT_BALANCE",
 ];
 
+/** Plain code-unit order, the same in every locale. */
+const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const slotKey = (slot: SlotRef): string => `${slot.venueId}/${slot.slotId}`;
 const isLate = (slot: SlotRef): boolean => toMinutes(slot.start) >= LATE_START_MINUTES;
 
@@ -89,7 +92,7 @@ export function introducedProblems(
 }
 
 /** A free slot, with its key, day number and lateness for the rules. */
-type Candidate = { slot: SlotRef; key: string; day: number; late: boolean };
+type Candidate = { slot: SlotRef; key: string; day: number; late: boolean; rank: number };
 
 /**
  * Suggests a new slot for each affected game. Every other game keeps its slot. Returns a
@@ -98,7 +101,10 @@ type Candidate = { slot: SlotRef; key: string; day: number; late: boolean };
  */
 export function suggestReschedule(input: RescheduleInput): Result<Move[], RescheduleError> {
   const affectedIds = new Set(input.affectedGameIds);
-  const affected = input.games.filter((game) => affectedIds.has(game.id));
+  // Sorted by ID, so the answer doesn't depend on the order the caller listed things in.
+  const affected = input.games
+    .filter((game) => affectedIds.has(game.id))
+    .sort((a, b) => compare(a.id, b.id));
   const fixed = input.games.filter((game) => !affectedIds.has(game.id));
 
   // Every slot a game holds now is taken, the affected games' old slots included: those are
@@ -112,10 +118,14 @@ export function suggestReschedule(input: RescheduleInput): Result<Move[], Resche
         key: slotKey(slot),
         day: toDayNumber(slot.date),
         late: isLate(slot),
+        rank: 0,
       });
     }
   }
-  const candidates = [...free.values()].sort((a, b) => a.day - b.day);
+  // Seeded tie-break between otherwise equal slots, given out in key order.
+  const random = mulberry32(input.seed);
+  const candidates = [...free.values()].sort((a, b) => compare(a.key, b.key));
+  for (const candidate of candidates) candidate.rank = random();
   if (candidates.length < affected.length) {
     return err({
       code: "NO_VALID_RESCHEDULE",
@@ -169,12 +179,12 @@ export function suggestReschedule(input: RescheduleInput): Result<Move[], Resche
 
   /**
    * Best slots first for one game: the same lateness as its old slot (keeps late counts as
-   * they were), then the earliest date.
+   * they were), then the earliest date, then the seeded rank.
    */
   const orderFor = (game: ScheduledGame): Candidate[] => {
     const wasLate = game.slot ? isLate(game.slot) : false;
     const cost = (c: Candidate): number => (c.late === wasLate ? 0 : 1);
-    return [...candidates].sort((a, b) => cost(a) - cost(b) || a.day - b.day);
+    return [...candidates].sort((a, b) => cost(a) - cost(b) || a.day - b.day || a.rank - b.rank);
   };
 
   const maxSteps = input.maxSteps ?? DEFAULT_RESCHEDULE_MAX_STEPS;
