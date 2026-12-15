@@ -1,3 +1,4 @@
+import { toDayNumber } from "../league/time";
 import type { DateString, TimeString } from "../league/types";
 import { err, ok, type Result } from "../result";
 import type { RoundRobinSchedule } from "./roundRobin";
@@ -52,22 +53,29 @@ export function assignSlots(input: AssignInput): Result<SeasonSchedule, AssignEr
   slots.sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
 
   const used = new Set<Slot>();
-  const playDates = new Map<string, Set<DateString>>();
-  const datesOf = (team: string): Set<DateString> => {
-    const dates = playDates.get(team) ?? new Set<DateString>();
-    playDates.set(team, dates);
-    return dates;
+  const playDays = new Map<string, Set<number>>();
+  const daysOf = (team: string): Set<number> => {
+    const days = playDays.get(team) ?? new Set<number>();
+    playDays.set(team, days);
+    return days;
   };
+  // A team that plays on day d blocks d-1, d and d+1 (one game a day, no back to back nights).
+  const free = (days: Set<number>, day: number): boolean =>
+    !days.has(day - 1) && !days.has(day) && !days.has(day + 1);
 
   const games: AssignedGame[] = [];
   for (const pairing of pairings) {
-    const home = datesOf(pairing.homeTeamId);
-    const away = datesOf(pairing.awayTeamId);
-    const slot = slots.find((s) => !used.has(s) && !home.has(s.date) && !away.has(s.date));
+    const home = daysOf(pairing.homeTeamId);
+    const away = daysOf(pairing.awayTeamId);
+    const slot = slots.find((s) => {
+      const day = toDayNumber(s.date);
+      return !used.has(s) && free(home, day) && free(away, day);
+    });
     if (!slot) return err({ code: "NO_VALID_SCHEDULE" });
+    const day = toDayNumber(slot.date);
     used.add(slot);
-    home.add(slot.date);
-    away.add(slot.date);
+    home.add(day);
+    away.add(day);
     games.push({
       ...pairing,
       venueId: slot.venueId,
