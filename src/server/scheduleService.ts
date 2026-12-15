@@ -4,6 +4,7 @@ import { err, ok, type Result } from "@/lib/result";
 import { assignSlots, type AssignError, type DivisionRounds } from "@/lib/scheduler/assignSlots";
 import { checkScheduleSize, type SizeError } from "@/lib/scheduler/limits";
 import { seedFromString } from "@/lib/scheduler/random";
+import { validateSchedule, type ScheduleProblem } from "@/lib/scheduler/validateSchedule";
 import { generateRoundRobin } from "@/lib/scheduler/roundRobin";
 import type { Auth, AuthError } from "./authCore";
 
@@ -30,12 +31,18 @@ export type ScheduleError =
   | { code: "NOTHING_TO_PUBLISH" }
   /** Teams, slots or blackouts changed while the schedule was being generated. */
   | { code: "STALE_INPUT" }
-  /** A blackout added after generation clashes with a game; regenerate before publishing. */
-  | { code: "STALE_SCHEDULE" }
+  /** Teams, slots or blackouts changed since generation and the games break these rules. */
+  | { code: "STALE_SCHEDULE"; problems: ScheduleProblem[] }
   | SizeError
   | AssignError;
 
-export type GenerateResult = { games: number; byes: number; seed: number };
+export type GenerateResult = {
+  games: number;
+  byes: number;
+  seed: number;
+  /** Names of divisions with fewer than 2 teams: nothing to play, so they get no games. */
+  skippedDivisions: string[];
+};
 export type PublishResult = { games: number; publishedAt: Date };
 
 /** Audit line (A09): user ID, league and time only; nothing personal. */
@@ -58,8 +65,11 @@ type Deps = {
   auth: Pick<Auth, "requireRole" | "requireUser">;
   now?: () => Date;
   log?: (entry: ScheduleLogEntry) => void;
-  /** Test seam: runs after the search and before the write transaction. */
-  afterSearch?: () => Promise<void>;
+  /**
+   * TEST ONLY: runs after the search and before the write transaction, so integration tests
+   * can change the league mid-generation. src/server/schedule.ts never passes it.
+   */
+  testOnlyAfterSearch?: () => Promise<void>;
 };
 
 /** The write transactions only lock, re-check and write; the search runs outside them. */
@@ -94,6 +104,7 @@ async function loadInputs(client: Prisma.TransactionClient, leagueId: string) {
         orderBy: { id: "asc" },
         select: {
           id: true,
+          name: true,
           teams: {
             orderBy: { id: "asc" },
             select: {
@@ -138,7 +149,7 @@ export function createScheduleService({
   auth,
   now = () => new Date(),
   log = (entry) => console.info(JSON.stringify(entry)),
-  afterSearch,
+  testOnlyAfterSearch,
 }: Deps): ScheduleService {
   /** Logs a denied attempt (A09). The user ID is included when the caller is signed in. */
   async function denied(leagueId: string, error: AuthError): Promise<void> {
@@ -177,7 +188,12 @@ export function createScheduleService({
 
     // 2. The CPU-bound search, outside any transaction.
     const divisions: DivisionRounds[] = [];
+    const skippedDivisions: string[] = [];
     for (const division of inputs.divisions) {
+      if (division.teams.length < 2) {
+        skippedDivisions.push(division.name);
+        continue;
+      }
       const rounds = generateRoundRobin(
         division.teams.map((t) => t.id),
         seed,
@@ -204,7 +220,7 @@ export function createScheduleService({
       seed,
     });
     if (!schedule.ok) return schedule;
-    await afterSearch?.();
+    await testOnlyAfterSearch?.();
 
     // 3. A short write: lock, re-check that nothing changed, replace the unpublished games.
     try {
@@ -240,7 +256,12 @@ export function createScheduleService({
       userId: caller.value.user.id,
       at: now().toISOString(),
     });
-    return ok({ games: schedule.value.games.length, byes: schedule.value.byes.length, seed });
+    return ok({
+      games: schedule.value.games.length,
+      byes: schedule.value.byes.length,
+      seed,
+      skippedDivisions,
+    });
   }
 
   async function publishSchedule(input: unknown): Promise<Result<PublishResult, ScheduleError>> {
@@ -264,21 +285,43 @@ export function createScheduleService({
         const unpublished = await tx.game.findMany({
           where: { leagueId, published: false },
           select: {
-            timeSlot: { select: { date: true } },
-            homeTeam: { select: { blackouts: { select: { date: true } } } },
-            awayTeam: { select: { blackouts: { select: { date: true } } } },
+            divisionId: true,
+            homeTeamId: true,
+            awayTeamId: true,
+            timeSlot: { select: { id: true, venueId: true, date: true, start: true } },
           },
         });
         if (unpublished.length === 0) throw new Abort({ code: "NOTHING_TO_PUBLISH" });
 
-        // Blackouts are still editable until publish, so one may now clash with a game.
-        const clash = unpublished.some((game) => {
-          const date = game.timeSlot?.date.getTime();
-          return [...game.homeTeam.blackouts, ...game.awayTeam.blackouts].some(
-            (b) => b.date.getTime() === date,
-          );
+        // Teams, slots and blackouts stay editable until publish, so re-check the stored games
+        // against the league as it is now, with the same rules the generator keeps.
+        const current = await loadInputs(tx, leagueId);
+        if (!current) throw new Abort({ code: "FORBIDDEN" });
+        const problems = validateSchedule({
+          divisions: current.divisions.map((d) => ({
+            id: d.id,
+            teamIds: d.teams.map((t) => t.id),
+          })),
+          games: unpublished.map((game) => ({
+            divisionId: game.divisionId,
+            homeTeamId: game.homeTeamId,
+            awayTeamId: game.awayTeamId,
+            slot: game.timeSlot
+              ? {
+                  venueId: game.timeSlot.venueId,
+                  slotId: game.timeSlot.id,
+                  date: toDateString(game.timeSlot.date),
+                  start: game.timeSlot.start,
+                }
+              : null,
+          })),
+          blackouts: Object.fromEntries(
+            current.divisions
+              .flatMap((d) => d.teams)
+              .map((t) => [t.id, t.blackouts.map((b) => toDateString(b.date))]),
+          ),
         });
-        if (clash) throw new Abort({ code: "STALE_SCHEDULE" });
+        if (problems.length > 0) throw new Abort({ code: "STALE_SCHEDULE", problems });
 
         // publishedAt also locks blackout edits (US-2).
         await tx.league.update({ where: { id: leagueId }, data: { publishedAt } });

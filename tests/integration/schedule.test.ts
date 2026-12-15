@@ -138,13 +138,8 @@ describe.skipIf(!hasTestDb)("schedule generation and publishing against the data
       await db.team.findUniqueOrThrow({ where: { id: grow.teamIds[0] } })
     ).divisionId;
     // A second division with one team: nothing to play, so generation notes and skips it.
-    await db.division.create({
-      data: {
-        leagueId: grow.id,
-        name: "Solo",
-        teams: { create: { leagueId: grow.id, name: "Lone" } },
-      },
-    });
+    const solo = await db.division.create({ data: { leagueId: grow.id, name: "Solo" } });
+    await db.team.create({ data: { leagueId: grow.id, divisionId: solo.id, name: "Lone" } });
 
     await member("coordA", ids.leagueA, "COORDINATOR");
     await member("coordA", ids.tight, "COORDINATOR");
@@ -319,10 +314,11 @@ describe.skipIf(!hasTestDb)("schedule generation and publishing against the data
         data: { leagueId: ids.grow, divisionId: ids.growDivision, name: "Latecomer" },
       });
       const result = await as("coordA").publishSchedule({ leagueId: ids.grow });
-      expect(result).toEqual({
-        ok: false,
-        error: { code: "STALE_SCHEDULE", problems: ["EVERY_PAIR_ONCE"] },
-      });
+      // The new team's late count (0) may also unbalance late slots, so only require the pair rule.
+      expect(result).toMatchObject({ ok: false, error: { code: "STALE_SCHEDULE" } });
+      expect(
+        !result.ok && result.error.code === "STALE_SCHEDULE" && result.error.problems,
+      ).toContain("EVERY_PAIR_ONCE");
       const league = await db.league.findUniqueOrThrow({ where: { id: ids.grow } });
       expect(league.publishedAt).toBeNull();
       expect(await db.game.count({ where: { leagueId: ids.grow, published: true } })).toBe(0);
