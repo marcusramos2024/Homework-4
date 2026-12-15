@@ -8,6 +8,8 @@ import type { GameTiming } from "@/lib/scores/rules";
 // - Captains RSVP too, like players: they play, and they count toward the yes total.
 // - Coordinators don't RSVP and can't read RSVPs (unless they also hold a captain or player
 //   membership for the team). The PRD only lets a team's own members see its RSVPs.
+// - Responses are YES or NO. The database enum also has MAYBE, but US-6 asks for yes or no:
+//   a captain counting heads needs a firm answer, so MAYBE is refused here.
 
 export type GameTeams = { leagueId: string; homeTeamId: string; awayTeamId: string };
 export type NotOnTeam = { code: "NOT_ON_TEAM" };
@@ -47,4 +49,16 @@ export function checkRsvpOpen(game: GameTiming, now: Date): Result<void, RsvpClo
   if (game.startsAt === null) return no("NO_SLOT");
   if (now.getTime() >= game.startsAt.getTime()) return no("STARTED");
   return ok(undefined);
+}
+
+/** The responses a player can give. MAYBE exists in the schema but is not accepted. */
+export const RSVP_RESPONSES = ["YES", "NO"] as const;
+export type RsvpResponse = (typeof RSVP_RESPONSES)[number];
+
+/** Narrows an untrusted value to YES or NO. */
+export function parseRsvpResponse(
+  value: unknown,
+): Result<RsvpResponse, { code: "INVALID_RESPONSE" }> {
+  const found = RSVP_RESPONSES.find((response) => response === value);
+  return found ? ok(found) : err({ code: "INVALID_RESPONSE" });
 }
