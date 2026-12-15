@@ -24,5 +24,7 @@ export function describeProblem(problem: LeagueError): string {
       return "That slot overlaps another slot at this venue.";
     case "DUPLICATE_ID":
       return `Duplicate ${problem.kind}.`;
+    case "DUPLICATE_NAME":
+      return `There is already a ${problem.kind} called "${problem.name}".`;
   }
 }

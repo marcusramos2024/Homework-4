@@ -85,8 +85,13 @@ function isUniqueViolation(e: unknown): boolean {
   return e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002";
 }
 
-const duplicateName = (where: string): Result<never, LeagueServiceError> =>
-  invalid([{ code: "INVALID_INPUT", path: "name", message: `that name is already used ${where}` }]);
+type NamedKind = "division" | "team" | "venue";
+
+const duplicateName = (kind: NamedKind, name: string): Result<never, LeagueServiceError> =>
+  invalid([{ code: "DUPLICATE_NAME", kind, name }]);
+
+/** Returned by a name write when the name is taken. */
+const TAKEN = Symbol("taken");
 
 /**
  * Serializes slot and season writes within one league, so two requests can't both pass the
@@ -137,20 +142,52 @@ export function createLeagueService({ auth, db }: { auth: Auth; db: PrismaClient
     },
   };
 
-  /** Parses a { name } input and runs a write that may hit a unique-name constraint. */
+  /**
+   * Parses a { name } input and runs a write. The write returns TAKEN when it finds the name
+   * in use; a unique-constraint violation from the database means the same.
+   */
   async function writeName(
     input: unknown,
-    where: string,
-    write: (name: string) => Promise<Created>,
+    kind: NamedKind,
+    write: (name: string) => Promise<Created | typeof TAKEN>,
   ): ServiceResult<Created> {
     const parsed = nameInputSchema.safeParse(input);
     if (!parsed.success) return invalidInput(parsed.error);
+    const { name } = parsed.data;
     try {
-      return ok(await write(parsed.data.name));
+      const saved = await write(name);
+      return saved === TAKEN ? duplicateName(kind, name) : ok(saved);
     } catch (e) {
-      if (isUniqueViolation(e)) return duplicateName(where);
+      if (isUniqueViolation(e)) return duplicateName(kind, name);
       throw e;
     }
+  }
+
+  /**
+   * Creates or renames a division. Names are unique per league ignoring case ("Open" and
+   * "open" would confuse everyone), which the case-sensitive DB constraint can't express,
+   * so the check runs under the league lock.
+   */
+  async function saveDivision(
+    leagueId: string,
+    divisionId: string | null,
+    name: string,
+  ): Promise<Created | typeof TAKEN> {
+    return db.$transaction(async (tx) => {
+      await lockLeague(tx, leagueId);
+      const clash = await tx.division.findFirst({
+        where: {
+          leagueId,
+          name: { equals: name, mode: "insensitive" },
+          ...(divisionId ? { NOT: { id: divisionId } } : {}),
+        },
+        select: { id: true },
+      });
+      if (clash) return TAKEN;
+      return divisionId
+        ? tx.division.update({ where: { id: divisionId }, data: { name }, select: { id: true } })
+        : tx.division.create({ data: { leagueId, name }, select: { id: true } });
+    });
   }
 
   /** Validates and saves a new or edited slot at a venue, under the league lock. */
@@ -319,23 +356,19 @@ export function createLeagueService({ auth, db }: { auth: Auth; db: PrismaClient
 
     async addDivision(leagueId, input) {
       return asCoordinator(await leagueOf.league(leagueId), () =>
-        writeName(input, "in this league", (name) =>
-          db.division.create({ data: { leagueId, name }, select: { id: true } }),
-        ),
+        writeName(input, "division", (name) => saveDivision(leagueId, null, name)),
       );
     },
 
     async renameDivision(divisionId, input) {
-      return asCoordinator(await leagueOf.division(divisionId), () =>
-        writeName(input, "in this league", (name) =>
-          db.division.update({ where: { id: divisionId }, data: { name }, select: { id: true } }),
-        ),
+      return asCoordinator(await leagueOf.division(divisionId), (leagueId) =>
+        writeName(input, "division", (name) => saveDivision(leagueId, divisionId, name)),
       );
     },
 
     async addTeam(divisionId, input) {
       return asCoordinator(await leagueOf.division(divisionId), (leagueId) =>
-        writeName(input, "in this division", (name) =>
+        writeName(input, "team", (name) =>
           db.team.create({
             // leagueId comes from the loaded division, so the team lands in the same league.
             data: { leagueId, divisionId, name },
@@ -347,7 +380,7 @@ export function createLeagueService({ auth, db }: { auth: Auth; db: PrismaClient
 
     async renameTeam(teamId, input) {
       return asCoordinator(await leagueOf.team(teamId), () =>
-        writeName(input, "in this division", (name) =>
+        writeName(input, "team", (name) =>
           db.team.update({ where: { id: teamId }, data: { name }, select: { id: true } }),
         ),
       );
@@ -355,7 +388,7 @@ export function createLeagueService({ auth, db }: { auth: Auth; db: PrismaClient
 
     async addVenue(leagueId, input) {
       return asCoordinator(await leagueOf.league(leagueId), () =>
-        writeName(input, "in this league", (name) =>
+        writeName(input, "venue", (name) =>
           db.venue.create({ data: { leagueId, name }, select: { id: true } }),
         ),
       );
@@ -363,7 +396,7 @@ export function createLeagueService({ auth, db }: { auth: Auth; db: PrismaClient
 
     async renameVenue(venueId, input) {
       return asCoordinator(await leagueOf.venue(venueId), () =>
-        writeName(input, "in this league", (name) =>
+        writeName(input, "venue", (name) =>
           db.venue.update({ where: { id: venueId }, data: { name }, select: { id: true } }),
         ),
       );

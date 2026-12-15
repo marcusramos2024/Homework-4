@@ -36,17 +36,27 @@ function offsetAt(utcMillis: number, timeZone: string): number {
   return asUtc - (utcMillis - (utcMillis % 1000));
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 /**
  * The UTC instant (epoch milliseconds) of a local calendar date and time in `timeZone`.
- * Assumes valid inputs (isRealDate, isTime, isTimeZone). A local time skipped by a daylight
- * saving jump resolves to the instant one offset-change later, which is deterministic.
+ * Assumes valid inputs (isRealDate, isTime, isTimeZone). Around a daylight saving switch:
+ * - a time skipped by a spring-forward jump moves forward by the jump (02:30 -> 03:30);
+ * - a time that happens twice in a fall-back hour resolves to the earlier instant.
  */
 export function localToUtc(date: DateString, start: TimeString, timeZone: string): number {
   const [year, month, day] = date.split("-").map(Number);
   const [hours, minutes] = start.split(":").map(Number);
   const wallClock = Date.UTC(year, month - 1, day, hours, minutes);
-  // First guess with the offset at the wall-clock time, then correct once in case the
-  // offset differs at the real instant (near a daylight saving switch).
-  const guess = wallClock - offsetAt(wallClock, timeZone);
-  return wallClock - offsetAt(guess, timeZone);
+  // Zones change offset at most once around a given day, so the offsets a day before and a
+  // day after are the only candidates. Keep those that really show this wall-clock time.
+  const before = offsetAt(wallClock - DAY_MS, timeZone);
+  const after = offsetAt(wallClock + DAY_MS, timeZone);
+  const matches = [wallClock - before, wallClock - after].filter(
+    (instant) => instant + offsetAt(instant, timeZone) === wallClock,
+  );
+  if (matches.length > 0) return Math.min(...matches);
+  // In a spring-forward gap no instant shows this time. Reading it with the offset from
+  // before the jump lands the same distance past the jump.
+  return wallClock - before;
 }
