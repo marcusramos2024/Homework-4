@@ -29,3 +29,33 @@ describe("addBlackoutProblems", () => {
     expect(addBlackoutProblems(state(), "2027-03-26")).toEqual([]);
   });
 });
+
+describe("addBlackoutProblems: limit per team", () => {
+  const two = ["2027-02-01", "2027-02-02"];
+  const three = [...two, "2027-02-03"];
+
+  it("accepts blackouts up to the league's maximum", () => {
+    expect(addBlackoutProblems(state({ existing: two }), "2027-02-04")).toEqual([]);
+  });
+
+  it("rejects blackout N+1 once the team has the maximum", () => {
+    expect(addBlackoutProblems(state({ existing: three }), "2027-02-04")).toEqual([
+      { code: "BLACKOUT_LIMIT", max: 3 },
+    ]);
+  });
+
+  it("uses the league's configured maximum", () => {
+    expect(
+      addBlackoutProblems(state({ maxBlackouts: 1, existing: ["2027-02-01"] }), "2027-02-04"),
+    ).toEqual([{ code: "BLACKOUT_LIMIT", max: 1 }]);
+    expect(addBlackoutProblems(state({ maxBlackouts: 5, existing: three }), "2027-02-04")).toEqual(
+      [],
+    );
+  });
+
+  it("rejects every blackout when the maximum is 0", () => {
+    expect(addBlackoutProblems(state({ maxBlackouts: 0 }), "2027-02-04")).toEqual([
+      { code: "BLACKOUT_LIMIT", max: 0 },
+    ]);
+  });
+});
