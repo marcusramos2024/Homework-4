@@ -24,7 +24,10 @@ export type AssignedGame = {
   start: TimeString;
 };
 
-export type SeasonSchedule = { games: AssignedGame[] };
+/** A team sitting out a round (odd team counts only). */
+export type Bye = { divisionId: string; round: number; teamId: string };
+
+export type SeasonSchedule = { games: AssignedGame[]; byes: Bye[] };
 
 export type AssignError = { code: "NO_VALID_SCHEDULE" };
 
@@ -58,5 +61,10 @@ export function assignSlots(input: AssignInput): Result<SeasonSchedule, AssignEr
       start: slot.start,
     };
   });
-  return ok({ games });
+  const byes: Bye[] = input.divisions.flatMap((division) =>
+    division.rounds.flatMap((round, r) =>
+      round.bye === null ? [] : [{ divisionId: division.id, round: r + 1, teamId: round.bye }],
+    ),
+  );
+  return ok({ games, byes });
 }
