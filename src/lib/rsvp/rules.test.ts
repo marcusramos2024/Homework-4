@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkRsvpOpen, rsvpTeam } from "./rules";
+import { checkRsvpOpen, parseRsvpResponse, rsvpTeam } from "./rules";
 
 const game = { leagueId: "league", homeTeamId: "home", awayTeamId: "away" };
 
@@ -83,5 +83,22 @@ describe("checkRsvpOpen", () => {
 
   it("refuses a game with no time slot", () => {
     expect(checkRsvpOpen({ ...open, startsAt: null }, now)).toEqual(closed("NO_SLOT"));
+  });
+});
+
+describe("parseRsvpResponse", () => {
+  it("accepts yes and no", () => {
+    expect(parseRsvpResponse("YES")).toEqual({ ok: true, value: "YES" });
+    expect(parseRsvpResponse("NO")).toEqual({ ok: true, value: "NO" });
+  });
+
+  it("refuses maybe: a captain needs a yes or no to count heads", () => {
+    expect(parseRsvpResponse("MAYBE")).toEqual({ ok: false, error: { code: "INVALID_RESPONSE" } });
+  });
+
+  it("refuses anything else", () => {
+    for (const value of ["yes", "", null, undefined, 1, { response: "YES" }]) {
+      expect(parseRsvpResponse(value)).toEqual({ ok: false, error: { code: "INVALID_RESPONSE" } });
+    }
   });
 });
