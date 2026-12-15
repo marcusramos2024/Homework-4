@@ -79,3 +79,13 @@ export function checkResolvable(status: ReportStatus): Result<void, NotResolvabl
   if (status === "RESOLVED") return err({ code: "FINAL" });
   return err({ code: "NOT_DISPUTED", status });
 }
+
+/**
+ * The score that counts toward standings, or null if there isn't one yet. Only CONFIRMED and
+ * RESOLVED reports count; a coordinator's resolution wins over anything else.
+ */
+export function countedScore(
+  _reports: readonly ({ status: ReportStatus } & Score)[],
+): Score | null {
+  throw new Error("not implemented");
+}

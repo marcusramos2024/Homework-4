@@ -5,8 +5,10 @@ import {
   checkResolvable,
   checkResponder,
   checkScore,
+  countedScore,
   MAX_SCORE,
   reportingSide,
+  type ReportStatus,
 } from "./rules";
 
 const game = { homeTeamId: "home", awayTeamId: "away" };
@@ -131,5 +133,36 @@ describe("checkResolvable", () => {
 
   it.each(["PENDING", "CONFIRMED"] as const)("rejects resolving a %s report", (status) => {
     expect(checkResolvable(status)).toEqual({ ok: false, error: { code: "NOT_DISPUTED", status } });
+  });
+});
+
+describe("countedScore", () => {
+  const report = (status: ReportStatus, homeScore = 3, awayScore = 1) => ({
+    status,
+    homeScore,
+    awayScore,
+  });
+
+  it("is null without a report", () => {
+    expect(countedScore([])).toBeNull();
+  });
+
+  it.each(["PENDING", "DISPUTED"] as const)("ignores a %s report", (status) => {
+    expect(countedScore([report(status)])).toBeNull();
+  });
+
+  it("counts a confirmed report", () => {
+    expect(countedScore([report("CONFIRMED", 2, 5)])).toEqual({ homeScore: 2, awayScore: 5 });
+  });
+
+  it("counts a coordinator's resolution", () => {
+    expect(countedScore([report("RESOLVED", 4, 4)])).toEqual({ homeScore: 4, awayScore: 4 });
+  });
+
+  it("prefers a resolution over any other report", () => {
+    expect(countedScore([report("CONFIRMED", 1, 0), report("RESOLVED", 0, 1)])).toEqual({
+      homeScore: 0,
+      awayScore: 1,
+    });
   });
 });
