@@ -36,6 +36,17 @@ function division(id: string, teamIds: string[], seed = SEED) {
   return { id, rounds: rounds.value };
 }
 
+/** Sorted dates each team plays on. */
+function datesByTeam(schedule: SeasonSchedule): Map<string, string[]> {
+  const dates = new Map<string, string[]>();
+  for (const game of schedule.games) {
+    for (const team of [game.homeTeamId, game.awayTeamId]) {
+      dates.set(team, [...(dates.get(team) ?? []), game.date].sort());
+    }
+  }
+  return dates;
+}
+
 function scheduled(input: AssignInput): SeasonSchedule {
   const result = assignSlots(input);
   if (!result.ok) throw new Error(`expected a schedule, got ${JSON.stringify(result.error)}`);
@@ -91,5 +102,17 @@ describe("assignSlots", () => {
       expect(playing).not.toContain(byes[0].teamId);
     }
     expect(schedule.byes.map((b) => b.teamId).sort()).toEqual(teams(5));
+  });
+
+  it("never schedules a team twice on the same day", () => {
+    const schedule = scheduled({
+      divisions: [division("d1", teams(4))],
+      venues: [venue("v1", ALTERNATE_DAYS, ["18:00", "19:00", "20:00"])],
+      seed: SEED,
+    });
+
+    for (const dates of datesByTeam(schedule).values()) {
+      expect(new Set(dates).size).toBe(dates.length);
+    }
   });
 });
