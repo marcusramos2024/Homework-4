@@ -7,6 +7,7 @@ import { seedFromString } from "@/lib/scheduler/random";
 import { validateSchedule, type ScheduleProblem } from "@/lib/scheduler/validateSchedule";
 import { generateRoundRobin } from "@/lib/scheduler/roundRobin";
 import type { Auth, AuthError } from "./authCore";
+import { lockLeague } from "./leagueLock";
 
 export const generateScheduleInput = z.object({
   leagueId: z.string().trim().min(1).max(64),
@@ -78,20 +79,6 @@ const TRANSACTION_OPTIONS = { timeout: 10_000, maxWait: 5_000 };
 /** YYYY-MM-DD of a Postgres DATE column (Prisma returns it as UTC midnight). */
 function toDateString(date: Date): string {
   return date.toISOString().slice(0, 10);
-}
-
-/**
- * Locks the league row until the transaction ends, so generating, publishing and slot edits
- * (#9) for one league run one at a time. Tagged template: Prisma parameterizes leagueId.
- * TODO: merge with #9's lockLeague once both are on main.
- */
-async function lockLeague(
-  tx: Prisma.TransactionClient,
-  leagueId: string,
-): Promise<{ publishedAt: Date | null } | null> {
-  const rows = await tx.$queryRaw<{ publishedAt: Date | null }[]>`
-    SELECT "publishedAt" FROM "League" WHERE id = ${leagueId} FOR UPDATE`;
-  return rows[0] ?? null;
 }
 
 /** Everything the generator reads, in a stable order so it can be fingerprinted. */

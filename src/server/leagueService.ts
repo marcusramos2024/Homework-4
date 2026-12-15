@@ -11,6 +11,7 @@ import type { DateString, LeagueError, TimeSlot } from "@/lib/league/types";
 import { localToUtc } from "@/lib/league/zone";
 import { err, ok, type Result } from "@/lib/result";
 import type { Auth, AuthError, MemberContext } from "./authCore";
+import { lockLeague } from "./leagueLock";
 
 // US-1 league setup. Every mutation authorizes before it validates or writes:
 // - createLeague needs a signed-in user, who becomes the league's coordinator.
@@ -59,8 +60,6 @@ export type LeagueService = {
   getLeagueForManage(leagueId: string): ServiceResult<ManagedLeague>;
 };
 
-type Tx = Prisma.TransactionClient;
-
 const toDbDate = (date: DateString): Date => new Date(`${date}T00:00:00.000Z`);
 const fromDbDate = (date: Date): DateString => date.toISOString().slice(0, 10);
 
@@ -94,15 +93,6 @@ const duplicateName = (kind: NamedKind, name: string): Result<never, LeagueServi
 
 /** Returned by a name write when the name is taken. */
 const TAKEN = Symbol("taken");
-
-/**
- * Serializes slot and season writes within one league, so two requests can't both pass the
- * overlap check, and a game can't land on a slot while it is being edited. Any code that
- * assigns games to slots (the generator, reschedule approvals) must take this lock too.
- */
-async function lockLeague(tx: Tx, leagueId: string): Promise<void> {
-  await tx.$queryRaw`SELECT id FROM "League" WHERE id = ${leagueId} FOR UPDATE`;
-}
 
 export function createLeagueService({ auth, db }: { auth: Auth; db: PrismaClient }): LeagueService {
   /** The answer for a target row that doesn't exist: the same as for another league's row. */
