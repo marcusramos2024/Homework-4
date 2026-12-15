@@ -289,3 +289,40 @@ describe("assignSlots when no valid schedule exists", () => {
     expect(error.searchLimitReached).toBe(true);
   });
 });
+
+describe("assignSlots search budget", () => {
+  it("keeps the whole call, diagnosis runs included, within maxSteps", () => {
+    // Needs a full search plus diagnosis runs to prove there is no schedule.
+    const result = assignSlots({
+      divisions: [division("d1", teams(6))],
+      venues: [venue("v1", [1, 3, 5, 7, 9], ["19:00", "21:00", "22:00"])],
+      seed: SEED,
+      maxSteps: 40,
+    });
+    if (result.ok) throw new Error("expected NO_VALID_SCHEDULE");
+    expect(result.error.stepsUsed).toBeGreaterThan(0);
+    expect(result.error.stepsUsed).toBeLessThanOrEqual(40);
+  });
+
+  it("places a 5,000-game season without overflowing the stack", () => {
+    const count = 5000;
+    const result = assignSlots({
+      divisions: Array.from({ length: count }, (_, d) => ({
+        id: `d${d}`,
+        rounds: [{ games: [[`a${d}`, `b${d}`]] as [string, string][], bye: null }],
+      })),
+      venues: [
+        {
+          id: "v1",
+          slots: Array.from({ length: count }, (_, i) => ({
+            id: `s${i}`,
+            date: jan(4),
+            start: "19:00",
+          })),
+        },
+      ],
+      seed: SEED,
+    });
+    expect(result.ok && result.value.games).toHaveLength(count);
+  }, 60_000);
+});
