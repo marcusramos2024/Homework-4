@@ -64,4 +64,19 @@ describe("suggestReschedule", () => {
     );
     expect(new Set(Object.values(both)).size).toBe(2);
   });
+
+  it("never puts a team in two games on one day", () => {
+    expect(moved(season({ freeSlots: [slot("v3", 8), slot("v1", 14)] }))).toEqual({
+      g1: slot("v1", 14).slotId,
+    });
+
+    // g1 (a-b) and g3 (a-c) both moved: team a still plays once a day.
+    const both = moved(
+      season({
+        affectedGameIds: ["g1", "g3"],
+        freeSlots: [slot("v1", 14), slot("v2", 14), slot("v1", 17)],
+      }),
+    );
+    expect(both.g1.slice(3, 13)).not.toBe(both.g3.slice(3, 13));
+  });
 });
