@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  MAX_AFFECTED_GAMES,
   introducedProblems,
   suggestReschedule,
   type RescheduleInput,
@@ -175,6 +176,19 @@ describe("suggestReschedule", () => {
     if (result.ok) return;
     expect(result.error.unsatisfied).toContain("ONE_GAME_PER_DAY");
     expect(result.error.unplaced).toBe("g2");
+  });
+
+  it("refuses to move more than MAX_AFFECTED_GAMES games at once, before any search", () => {
+    const many = Array.from({ length: MAX_AFFECTED_GAMES + 1 }, (_, i) => `x${i}`);
+    expect(suggestReschedule(season({ affectedGameIds: many }))).toEqual({
+      ok: false,
+      error: {
+        code: "TOO_LARGE",
+        limit: "AFFECTED_GAMES",
+        max: MAX_AFFECTED_GAMES,
+        actual: MAX_AFFECTED_GAMES + 1,
+      },
+    });
   });
 
   it("stops at maxSteps and says the search gave up", () => {
