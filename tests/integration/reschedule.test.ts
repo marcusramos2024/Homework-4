@@ -20,7 +20,7 @@ describe.skipIf(!hasTestDb)(
     let leagueCount = 0;
 
     /** A service acting as `name` (or signed out). Each has its own identity, so calls can overlap. */
-    const as = (name: string | null) => {
+    const as = (name: string | null, testOnlyAfterSearch?: () => Promise<void>) => {
       const identity: Identity = {
         currentClerkUserId: async () => (name === null ? null : clerk(name)),
         profile: async (clerkId) => ({ email: `${clerkId}@example.edu`, displayName: clerkId }),
@@ -30,6 +30,7 @@ describe.skipIf(!hasTestDb)(
         auth: createAuth({ identity, store: prismaAuthStore(db) }),
         now: () => NOW,
         log: (entry) => logs.push(entry),
+        testOnlyAfterSearch,
       });
     };
 
@@ -223,6 +224,7 @@ describe.skipIf(!hasTestDb)(
         );
         expect(logs).toContainEqual({
           event: "reschedule.proposed",
+          kind: "cancel",
           leagueId: target.id,
           gameId: target.games.ab,
           proposalId: proposal.id,
@@ -275,6 +277,18 @@ describe.skipIf(!hasTestDb)(
         expect(await proposalsOf(target.id)).toHaveLength(0);
       });
 
+      it("searches before locking, and refuses with STALE_INPUT if the league changed meanwhile", async () => {
+        const target = await league();
+        const before = await snapshot(target.id);
+        const result = await as("coord", async () => {
+          // A blackout lands on Jan 5, the day the search picked, before the write.
+          await db.blackout.create({ data: { teamId: target.teams.b, date: new Date(day(5)) } });
+        }).cancelGame({ gameId: target.games.ab });
+        expect(result).toEqual({ ok: false, error: { code: "STALE_INPUT" } });
+        expect(await snapshot(target.id)).toEqual(before);
+        expect(await proposalsOf(target.id)).toHaveLength(0);
+      });
+
       it("rejects bad input before reading anything", async () => {
         for (const input of [{}, { gameId: "" }, { gameId: "x".repeat(65) }, "nope"]) {
           expect(await as("coord").cancelGame(input)).toEqual({
@@ -314,6 +328,39 @@ describe.skipIf(!hasTestDb)(
           timeSlotId: await target.slot("v1", day(7)),
           status: "CANCELLED",
         });
+      });
+
+      it("logs each closure proposal with the venue and date", async () => {
+        const target = await league();
+        const result = await as("coord").closeVenueForDay({
+          venueId: target.venues.v2,
+          date: day(10),
+        });
+        if (!result.ok) throw new Error(result.error.code);
+        expect(logs).toContainEqual({
+          event: "reschedule.proposed",
+          kind: "close_venue",
+          venueId: target.venues.v2,
+          date: day(10),
+          leagueId: target.id,
+          gameId: target.games.bc,
+          proposalId: result.value.proposals[0].proposalId,
+          userId: userIds.get("coord"),
+          at: NOW.toISOString(),
+        });
+      });
+
+      it("skips completed games at the closed venue-day instead of failing", async () => {
+        const target = await league();
+        await db.game.update({ where: { id: target.games.ab }, data: { status: "COMPLETED" } });
+        expect(
+          await as("coord").closeVenueForDay({ venueId: target.venues.v1, date: day(4) }),
+        ).toEqual({ ok: false, error: { code: "NOTHING_TO_MOVE" } });
+        expect(await gameRow(target.games.ab)).toEqual({
+          timeSlotId: await target.slot("v1", day(4)),
+          status: "COMPLETED",
+        });
+        expect(await proposalsOf(target.id)).toHaveLength(0);
       });
 
       it("says when there is nothing to move", async () => {
@@ -433,6 +480,26 @@ describe.skipIf(!hasTestDb)(
         expect((await gameRow(target.games.ab)).status).toBe("CANCELLED");
       });
 
+      it("refuses to approve or reject once the league or the game is unpublished", async () => {
+        const target = await league();
+        const proposal = await cancelled(target);
+        await db.game.update({ where: { id: target.games.ab }, data: { published: false } });
+        expect(await as("coord").approveProposal({ proposalId: proposal.proposalId })).toEqual({
+          ok: false,
+          error: { code: "NOT_PUBLISHED" },
+        });
+        await db.league.update({ where: { id: target.id }, data: { publishedAt: null } });
+        for (const call of ["approveProposal", "rejectProposal"] as const) {
+          expect(await as("coord")[call]({ proposalId: proposal.proposalId })).toEqual({
+            ok: false,
+            error: { code: "NOT_PUBLISHED" },
+          });
+        }
+        expect(
+          await db.rescheduleProposal.findUniqueOrThrow({ where: { id: proposal.proposalId } }),
+        ).toMatchObject({ status: "PROPOSED", decidedById: null });
+      });
+
       it("decides a proposal once: a second approve or a reject after it fails", async () => {
         const target = await league();
         const proposal = await cancelled(target);
@@ -527,6 +594,18 @@ describe.skipIf(!hasTestDb)(
           ).toMatchObject({ status: "PROPOSED", decidedById: null, decidedAt: null });
         },
       );
+
+      it.each(denied)("logs a denied cancel by %s with the league and time", async (name) => {
+        const target = await league();
+        await as(name).cancelGame({ gameId: target.games.ab });
+        const entry = logs.find((e) => e.event === "reschedule.denied" && e.leagueId === target.id);
+        expect(entry).toEqual({
+          event: "reschedule.denied",
+          leagueId: target.id,
+          ...(name === null ? {} : { userId: userIds.get(name) }),
+          at: NOW.toISOString(),
+        });
+      });
 
       it.each(denied)("hides open proposals from %s", async (name, code) => {
         const target = await league();
