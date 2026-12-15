@@ -201,14 +201,17 @@ export function suggestReschedule(input: RescheduleInput): Result<Move[], Resche
   });
 
   /**
-   * Best slots first for one game: the same lateness as its old slot (keeps late counts as
-   * they were), then the earliest date, then the seeded rank.
+   * Best slots first for each game, sorted once before the search: the same lateness as its
+   * old slot (keeps late counts as they were), then the earliest date, then the seeded rank.
+   * There are only two orders, one for games that were late and one for the rest.
    */
-  const orderFor = (game: ScheduledGame): Candidate[] => {
-    const wasLate = game.slot ? isLate(game.slot) : false;
+  const orderBy = (wasLate: boolean): Candidate[] => {
     const cost = (c: Candidate): number => (c.late === wasLate ? 0 : 1);
     return [...candidates].sort((a, b) => cost(a) - cost(b) || a.day - b.day || a.rank - b.rank);
   };
+  const lateOrder = orderBy(true);
+  const earlyOrder = orderBy(false);
+  const orders = affected.map((game) => (game.slot && isLate(game.slot) ? lateOrder : earlyOrder));
 
   const maxSteps = input.maxSteps ?? DEFAULT_RESCHEDULE_MAX_STEPS;
   let steps = 0;
@@ -233,7 +236,7 @@ export function suggestReschedule(input: RescheduleInput): Result<Move[], Resche
     deepest = Math.max(deepest, index);
     const rejected = new Set<ScheduleConstraint>();
     let tried = 0;
-    for (const candidate of orderFor(game)) {
+    for (const candidate of orders[index]) {
       if (steps >= maxSteps) {
         limitReached = true;
         return false;
