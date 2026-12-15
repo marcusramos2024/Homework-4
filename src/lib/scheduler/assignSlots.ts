@@ -1,5 +1,5 @@
 import type { DateString, TimeString } from "../league/types";
-import { ok, type Result } from "../result";
+import { err, ok, type Result } from "../result";
 import type { RoundRobinSchedule } from "./roundRobin";
 
 export type SlotInput = { id: string; date: DateString; start: TimeString };
@@ -28,22 +28,35 @@ export type SeasonSchedule = { games: AssignedGame[] };
 
 export type AssignError = { code: "NO_VALID_SCHEDULE" };
 
+type Slot = SlotInput & { venueId: string };
+
+type Pairing = { divisionId: string; round: number; homeTeamId: string; awayTeamId: string };
+
 export function assignSlots(input: AssignInput): Result<SeasonSchedule, AssignError> {
-  const [venue] = input.venues;
-  const [slot] = venue.slots;
-  const games = input.divisions.flatMap((division) =>
+  const slots: Slot[] = input.venues.flatMap((venue) =>
+    venue.slots.map((slot) => ({ ...slot, venueId: venue.id })),
+  );
+  const pairings: Pairing[] = input.divisions.flatMap((division) =>
     division.rounds.flatMap((round, r) =>
       round.games.map(([home, away]) => ({
         divisionId: division.id,
         round: r + 1,
         homeTeamId: home,
         awayTeamId: away,
-        venueId: venue.id,
-        slotId: slot.id,
-        date: slot.date,
-        start: slot.start,
       })),
     ),
   );
+  if (pairings.length > slots.length) return err({ code: "NO_VALID_SCHEDULE" });
+
+  const games = pairings.map((pairing, i) => {
+    const slot = slots[i];
+    return {
+      ...pairing,
+      venueId: slot.venueId,
+      slotId: slot.id,
+      date: slot.date,
+      start: slot.start,
+    };
+  });
   return ok({ games });
 }
