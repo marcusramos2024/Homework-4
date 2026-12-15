@@ -10,6 +10,8 @@ export type DivisionRounds = { id: string; rounds: RoundRobinSchedule };
 export type AssignInput = {
   divisions: DivisionRounds[];
   venues: VenueInput[];
+  /** Dates each team can't play, keyed by team ID. */
+  blackouts?: Record<string, DateString[]>;
   seed: number;
 };
 
@@ -63,13 +65,28 @@ export function assignSlots(input: AssignInput): Result<SeasonSchedule, AssignEr
   const free = (days: Set<number>, day: number): boolean =>
     !days.has(day - 1) && !days.has(day) && !days.has(day + 1);
 
+  const blackoutDays = new Map<string, Set<number>>(
+    Object.entries(input.blackouts ?? {}).map(([team, dates]) => [
+      team,
+      new Set(dates.map(toDayNumber)),
+    ]),
+  );
+  const blackedOut = (team: string, day: number): boolean =>
+    blackoutDays.get(team)?.has(day) ?? false;
+
   const games: AssignedGame[] = [];
   for (const pairing of pairings) {
     const home = daysOf(pairing.homeTeamId);
     const away = daysOf(pairing.awayTeamId);
     const slot = slots.find((s) => {
       const day = toDayNumber(s.date);
-      return !used.has(s) && free(home, day) && free(away, day);
+      return (
+        !used.has(s) &&
+        free(home, day) &&
+        free(away, day) &&
+        !blackedOut(pairing.homeTeamId, day) &&
+        !blackedOut(pairing.awayTeamId, day)
+      );
     });
     if (!slot) return err({ code: "NO_VALID_SCHEDULE" });
     const day = toDayNumber(slot.date);
