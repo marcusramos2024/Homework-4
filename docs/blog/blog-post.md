@@ -1,29 +1,34 @@
 # Building an intramural league app when Claude Code wrote 90% of it
 
-For our CS 6983 final project, Theodore and I built Fixture, an app for running university intramural leagues. Coordinators set up a league, it generates a fair round-robin schedule around court times and captain blackout dates, captains report and confirm scores, and anyone can see the schedule and standings. It's live at [homework-4-zeta.vercel.app](https://homework-4-zeta.vercel.app) and the code is on [GitHub](https://github.com/marcusramos2024/Homework-4).
+For our CS 6983 final project, Theodore and I built Fixture, a scheduling app for university intramural leagues. Coordinators set up divisions, teams, venues and time slots; the app generates a fair round-robin season around captain blackout dates; captains report and confirm scores; and anyone can view the published schedule and standings. It is live at [homework-4-zeta.vercel.app](https://homework-4-zeta.vercel.app), with the code on [GitHub](https://github.com/marcusramos2024/Homework-4).
 
-The interesting part is that Claude Code wrote about 90% of it. So this post is less about the app and more about what that was like.
+Claude Code wrote roughly 90% of the code, so this post focuses on what that workflow looked like in practice.
 
 ## Setup before features
 
-The first night I didn't build a single page. Instead I set up a CLAUDE.md split into a few files with @imports, hooks that block Claude from touching .env files and run Prettier and ESLint on every edit (plus tests before it stops), two skills (/fix-issue and /create-pr), and two reviewer agents, one for PR reviews and one for security. That was the best decision of the project. Every PR after that got the same checks without me thinking about it.
+**Investing in guardrails first paid off.** Before building any pages, I set up a CLAUDE.md split into modules with @imports, three hooks (block edits to `.env` and migrations, run Prettier and ESLint after every edit, run tests before Claude stops), two skills (`/fix-issue` and `/create-pr`), and two sub-agents for C.L.E.A.R. PR reviews and security reviews. Every later PR inherited the same checks automatically.
 
-## TDD and reviews
+**CLAUDE.md became a log of mistakes.** Whenever Claude got something wrong that a rule could prevent, the rule went into CLAUDE.md, so its git history shows how the project's conventions evolved.
 
-The rule was a failing test committed first, then the code. We ended up with 74 red commits on main. It worked really well for the pure scheduling logic, where fast-check property tests caught cases I wouldn't have thought of. It slipped a little on the glue code, and the reviewer agent called that out a couple of times.
+## TDD and the writer/reviewer pattern
 
-I expected the reviewer agent to rubber-stamp everything, but it didn't. It caught publishing not re-checking teams added after the schedule was generated, an unbounded scheduler search that could hang the server, and error messages that leaked whether an ID existed. A fresh agent reviewing the code is a lot better than the same session checking its own work.
+**Red/green TDD worked best on pure logic.** Every domain rule started with a failing test commit, and main ended up with 74 red commits. Keeping the scheduler free of Next.js and Prisma made fast-check property tests easy to write, and they caught edge cases we would not have written by hand. The pattern slipped on glue code, where a service occasionally landed one commit before its integration tests.
 
-## The real bugs were in the plumbing
+**A fresh-context reviewer found real bugs.** I expected the reviewer agent to approve whatever the writer produced. Instead it caught publishing not re-validating teams added after generation, an unbounded scheduler search that could hang the server, and error codes that revealed whether an ID existed.
 
-The app code was mostly fine. The deploy setup was not. Preview deploys returned 500 because the Clerk secret was only set for production. The first production migration failed because `vercel pull` returns sensitive env vars as empty strings. And the last bug was a markdown file failing the Prettier check, which blocked the production deploy for a while. Claude was good at reading the logs and finding these, but each fix needed me in a dashboard.
+## Where things broke
 
-## Worktrees and what I'd change
+**Most issues were in deployment, not app code.** Preview deploys returned 500 because the Clerk secret was scoped only to production. The first production migration failed because `vercel pull` writes sensitive variables as empty strings, so we moved migration URLs into GitHub secrets. Late in the project, a markdown file failing the Prettier check blocked a production deploy. Claude diagnosed each issue quickly from the logs, but every fix required someone with dashboard access.
 
-Most features were built two at a time in separate git worktrees. That was much faster, but both branches sometimes wrote the same helper, and one bug made it to main because a PR was reviewed before the feature it depended on existed. Next time I'd land the shared pieces first.
+**Parallel worktrees traded speed for duplication.** Most features were built two at a time in separate worktrees. This was much faster, but parallel branches sometimes duplicated helpers, and one bug reached main because a PR was reviewed before the feature it depended on existed. Landing shared helpers first fixed this in the second sprint.
 
-We also found late that there was no way in the UI to make someone a captain. The tests were seeding that directly in the database. It's fixed now, but it's a good reminder to click through the real app early instead of the night it's due.
+## Takeaways
 
-Overall, my job shifted to setting up guardrails, making the calls the AI shouldn't make, and reviewing. Less typing, but still plenty of thinking.
+1. **Set up guardrails before features.** Hooks, a deny list, CI and reviewer agents cost one evening and paid off on every PR.
+2. **Keep domain logic pure** so TDD and property testing stay fast.
+3. **Use a separate reviewer** rather than letting the writing session review itself.
+4. **Click through the deployed app early.** We found late that there was no UI for granting captain roles because tests seeded them in the database. A short walkthrough after each feature would have caught it sooner.
 
-_Drafted with Claude from our repo and PR history, edited by me._
+Overall, the job shifted from writing code to setting guardrails, making the decisions the AI should not make, and reviewing the results.
+
+_Drafted with Claude from our repo and PR history, then edited by us._
