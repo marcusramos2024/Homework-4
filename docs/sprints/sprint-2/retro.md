@@ -18,9 +18,9 @@ All Sprint 2 stories except carried-over #12 are merged on `main`; #12 is open i
 
 ## What went well
 
-- **Landing shared helpers before parallel work paid off.** Following the Sprint 1 retro action item, `leagueLock` was already shared on `main` before Batch B started, so US-6 (#15) and US-4 (#13) developed in parallel without duplicating lock logic or colliding on the same files.
+- **Landing shared helpers before parallel work paid off.** Because `leagueLock` landed on `main` in PR #27 before Batch B started, US-6 (#15) and US-4 (#13) developed in parallel without duplicating lock logic or colliding on the same files.
 - **Browser E2E finally ran in CI against real Clerk + Postgres.** PR #30 wired `@clerk/testing` with `+clerk_test` users and a throwaway Postgres container, verifying both the coordinator publish flow and the two-captain score confirmation flow end to end.
-- **TDD and property tests caught edge cases early.** Strict red/green commits covered US-4, US-6, and US-7, and `fast-check` property tests verified invariants across round-robin generation, slot assignment, rescheduling, and standings order independence.
+- **TDD and property tests caught edge cases early.** Red/green TDD commits covered US-4, US-6, and US-7 (with one disclosed expectation adjustment in a PR #33 green commit), and `fast-check` property tests verified invariants across round-robin generation, slot assignment, rescheduling, and standings order independence.
 - **Automated C.L.E.A.R. reviews produced concrete fixes.** On PR #33, the AI reviewer caught that odd `playoffTeams` values rendered the wrong "not enough teams" message and noted missing end-to-end score confirmation coverage; both were addressed in follow-up commits on PR #33 along with the E2E standings check.
 
 ## What didn't go well
