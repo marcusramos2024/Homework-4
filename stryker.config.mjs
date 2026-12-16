@@ -3,9 +3,11 @@ const config = {
   packageManager: "npm",
   testRunner: "vitest",
   vitest: {
-    configFile: "vitest.config.mts",
+    configFile: "vitest.mutation.config.mts",
     related: true,
   },
+  // Never copy local secret files into .stryker-tmp/ (failed runs can leave the sandbox on disk).
+  ignorePatterns: [".env*"],
   mutate: [
     "src/lib/**/*.ts",
     "!src/lib/**/*.test.ts",

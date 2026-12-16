@@ -34,7 +34,7 @@
 
 Target 70% lines overall and 90% for `src/lib/`. Run `npm run test:coverage`. CI fails below the threshold.
 
-For pure domain modules in `src/lib/`, `npm run test:mutation` runs Stryker with `@stryker-mutator/vitest-runner` (`high: 80`, `low: 60`, `break: 70`). `assignSlots.ts` is excluded from the default run because its 5,000-game stack-depth stress test exceeds Vitest's 60s timeout under instrumentation. Reports are written to `reports/mutation/` (git-ignored).
+For pure domain modules in `src/lib/`, `npm run test:mutation` runs Stryker with `@stryker-mutator/vitest-runner` against `vitest.mutation.config.mts` (unit and property tests under `src/**/*.test.ts` only, never integration tests). Thresholds are `high: 80`, `low: 60`, `break: 70`; `test:mutation` is a local/manual check and does not run in CI. `assignSlots.ts` is excluded from the default run because its 5,000-game stack-depth stress test exceeds Vitest's 60s timeout under instrumentation, so the reported score does not cover the scheduler core. Reports are written to `reports/mutation/` (git-ignored), and `.env*` files are excluded from Stryker's sandbox copy.
 
 Baseline findings from the first run (87.99% → 89.20% across 17 modules, 1,241 mutants):
 
