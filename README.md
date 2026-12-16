@@ -1,18 +1,74 @@
 [![CI](https://github.com/marcusramos2024/Homework-4/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/marcusramos2024/Homework-4/actions/workflows/ci.yml)
 
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Fixture
+
+Intramural league scheduling for university rec programs:
+
+- Coordinators set up a league (divisions, teams, venues, time slots), generate a fair round-robin season, publish it, handle cancellations through reschedule proposals, and resolve score disputes.
+- Captains submit blackout dates and report or confirm scores.
+- Players RSVP.
+- Anyone can see the published schedule and final scores.
+
+**Live:** https://homework-4-zeta.vercel.app
+
+Built by Marcus Ramos and Theodore Pei for CS 6983 Project 3. Requirements are in [docs/PRD.md](docs/PRD.md), decisions in [docs/architecture.md](docs/architecture.md), and the testing strategy in [docs/testing.md](docs/testing.md).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  browser[Browser] -->|every request| proxy[src/proxy.ts<br/>Clerk middleware]
+  proxy --> app[src/app<br/>pages + server actions<br/>auth check, Zod parse]
+  app --> services[src/server<br/>services: leagues, schedule, blackouts,<br/>scores, reschedule, rsvp, publicRead]
+  services --> auth[src/server/auth.ts<br/>requireUser / requireRole / requireCaptainOf]
+  auth --> clerk[(Clerk<br/>identity only)]
+  auth --> memberships[(Membership table<br/>per-league roles)]
+  services --> lib[src/lib<br/>pure rules: scheduler, reschedule,<br/>scores, rsvp, league validation]
+  services --> prisma[Prisma 7 + adapter-pg]
+  prisma --> neon[(Postgres on Neon)]
+```
+
+- **`src/lib`** is pure domain logic: no Next, React, Prisma or Clerk imports, and no clock (the caller passes "now" and a seed). It has unit and fast-check property tests.
+- **`src/server`** is the only layer that touches the database. Every mutation and non-public read calls a `require*` helper on the league or team of the loaded row. Roles come from our `Membership` table, never from Clerk or the client.
+- **`src/app`** stays thin: Zod-parse the input, call a service, render.
+- **Public pages** read through `publicReadService`, which selects only published, non-personal fields.
+
+## What it does
+
+| Story                      | Where                                                                              |
+| -------------------------- | ---------------------------------------------------------------------------------- |
+| US-1 league setup          | `/leagues/new`, `/leagues/[id]/manage` (coordinator only)                          |
+| US-2 blackout dates        | `/teams/[teamId]` (captain section), locked once published                         |
+| US-3 generate and publish  | Manage page: **Generate** / **Publish**                                            |
+| US-4 cancel and reschedule | Manage page: cancel a game or close a venue for a day; approve or reject proposals |
+| US-5 score reporting       | `/teams/[teamId]`: report, confirm or dispute; disputes on the manage page         |
+| US-6 schedule and RSVP     | `/teams/[teamId]`: upcoming games, RSVP, captain turnout warning                   |
+| Public                     | `/leagues/[id]/schedule`: published games and final scores                         |
+| US-7 standings             | Not built yet (#12)                                                                |
+
+## Quick start
+
+```bash
+git clone https://github.com/marcusramos2024/Homework-4.git && cd Homework-4
+npm install                 # also generates the Prisma client and sets the git hooks path
+# create .env.local (see "Local setup" below)
+npm run db:migrate          # apply migrations to your Neon dev branch
+npm run dev                 # http://localhost:3000
+```
+
+Tests: `npm run test` (unit + integration), `npm run test:coverage` (70% lines overall, 90% for `src/lib`), `npm run test:e2e` (Playwright). The signed-in E2E flows need Clerk dev keys, a database, and `E2E_ALLOW_DEV_DB=1` outside CI.
 
 ## CI
 
 GitHub Actions runs on every pull request and every push to `main`.
 
-| Workflow      | File                                  | What it does                                                                                                                                                                                                                                                                                   |
-| ------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI            | `.github/workflows/ci.yml`            | Separate jobs: `lint` (ESLint + Prettier check), `typecheck`, `test` (Vitest with coverage, report uploaded as an artifact), `e2e` (Playwright against `next build` + `next start`, report uploaded on failure), `security` (`npm audit --audit-level=high` + gitleaks over the full history). |
-| Claude review | `.github/workflows/claude-review.yml` | Claude Code reviews the PR diff with C.L.E.A.R. and the security rules in `CLAUDE.md`, and posts one comment.                                                                                                                                                                                  |
-| Deploy        | `.github/workflows/deploy.yml`        | After CI passes: a Vercel preview deploy for PRs (URL posted as a PR comment) and a production deploy for pushes to `main`. Vercel's own git deploys are off in `vercel.json`.                                                                                                                 |
+| Workflow      | File                                  | What it does                                                                                                                                                                                                                                                                                                                                                               |
+| ------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CI            | `.github/workflows/ci.yml`            | Separate jobs: `lint` (ESLint + Prettier check), `typecheck`, `test` (Vitest with coverage, report uploaded as an artifact), `e2e` (Playwright against `next build` + `next start` with a throwaway Postgres and `+clerk_test` users in the Clerk dev instance, report uploaded on failure), `security` (`npm audit --audit-level=high` + gitleaks over the full history). |
+| Claude review | `.github/workflows/claude-review.yml` | Claude Code reviews the PR diff with C.L.E.A.R. and the security rules in `CLAUDE.md`, and posts one comment.                                                                                                                                                                                                                                                              |
+| Deploy        | `.github/workflows/deploy.yml`        | After CI passes: a Vercel preview deploy for PRs (URL posted as a PR comment) and a production deploy for pushes to `main`. Vercel's own git deploys are off in `vercel.json`.                                                                                                                                                                                             |
 
-Secrets live in GitHub Actions secrets and Vercel env vars, never in the workflow files: `CLAUDE_CODE_OAUTH_TOKEN`, `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, and (for the e2e build) `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` from the Clerk dev instance.
+Secrets live in GitHub Actions secrets and Vercel env vars, never in the workflow files: `CLAUDE_CODE_OAUTH_TOKEN`, `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, and (for the e2e build and sign-in) `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` from the Clerk dev instance (E2E refuses any key that isn't `sk_test_`).
 
 Run the same checks locally before pushing:
 
@@ -34,38 +90,3 @@ npm run build && CI=1 npm run test:e2e
 | `CLERK_SECRET_KEY`                  | Clerk dev instance                                                  |
 
 Then `npm install` (generates the Prisma client), `npm run db:migrate:test` once, and `npm run test`.
-
-## Getting Started
-
-First, run the development server:
-
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
-
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
