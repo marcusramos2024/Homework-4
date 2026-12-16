@@ -229,6 +229,23 @@ describe("computeStandings mini-league and fallbacks", () => {
     expect(order(reversed, [game("g1", "c", "b", 0, 0)])).toEqual(["a", "b", "c"]);
   });
 
+  it("counts raw mini-league wins when the tied teams met a different number of times", () => {
+    // a, b and c have 2 wins each. a beat b twice and never met c; c beat b once.
+    // Mini-league wins: a 2, c 1, b 0. Raw wins decide, not win percentage, and the
+    // group is sorted once rather than re-split.
+    const four: Team[] = [...teams, { id: "d", name: "Ducks" }];
+    expect(
+      order(four, [
+        game("g1", "a", "b", 1, 0),
+        game("g2", "a", "b", 1, 0),
+        game("g3", "c", "b", 1, 0),
+        game("g4", "b", "d", 9, 0),
+        game("g5", "b", "d", 9, 0),
+        game("g6", "c", "d", 1, 0),
+      ]),
+    ).toEqual(["a", "c", "b", "d"]);
+  });
+
   it("drops a team from a tied group into its own rank, never sharing ranks", () => {
     const table = rows(teams, [game("g1", "a", "b", 0, 0)]);
     expect(table.map((r) => r.rank)).toEqual([1, 2, 3]);
