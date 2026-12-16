@@ -1,5 +1,5 @@
 import type { Team } from "../league/types";
-import { ok, type Result } from "../result";
+import { err, ok, type Result } from "../result";
 
 /** A game whose score is final (confirmed or resolved). Only these count toward standings. */
 export type ConfirmedGame = {
@@ -56,17 +56,42 @@ function record(tally: Tally, scored: number, conceded: number): void {
   else tally.ties += 1;
 }
 
+function isValidScore(score: number): boolean {
+  return Number.isInteger(score) && score >= 0;
+}
+
+function checkGame(game: ConfirmedGame, tallies: Map<string, Tally>): StandingsError | null {
+  for (const teamId of [game.homeTeamId, game.awayTeamId]) {
+    if (!tallies.has(teamId)) return { code: "UNKNOWN_TEAM", gameId: game.id, teamId };
+  }
+  if (game.homeTeamId === game.awayTeamId) {
+    return { code: "SELF_GAME", gameId: game.id, teamId: game.homeTeamId };
+  }
+  if (!isValidScore(game.homeScore) || !isValidScore(game.awayScore)) {
+    return { code: "INVALID_SCORE", gameId: game.id };
+  }
+  return null;
+}
+
 /** Builds the standings table for one division from its teams and confirmed games. */
 export function computeStandings(
   teams: Team[],
   games: ConfirmedGame[],
 ): Result<StandingRow[], StandingsError> {
-  const tallies = new Map<string, Tally>(teams.map((team) => [team.id, emptyTally(team)]));
+  const tallies = new Map<string, Tally>();
+  for (const team of teams) {
+    if (tallies.has(team.id)) return err({ code: "DUPLICATE_TEAM_ID", teamId: team.id });
+    tallies.set(team.id, emptyTally(team));
+  }
 
   for (const game of games) {
-    const home = tallies.get(game.homeTeamId);
-    const away = tallies.get(game.awayTeamId);
-    if (!home || !away) continue;
+    const invalid = checkGame(game, tallies);
+    if (invalid) return err(invalid);
+  }
+
+  for (const game of games) {
+    const home = tallies.get(game.homeTeamId)!;
+    const away = tallies.get(game.awayTeamId)!;
     record(home, game.homeScore, game.awayScore);
     record(away, game.awayScore, game.homeScore);
   }
