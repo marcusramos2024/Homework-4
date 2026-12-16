@@ -137,9 +137,9 @@ function salvage(input: unknown): LeagueIds & { season: Season | null } {
   for (const division of Array.isArray(raw.divisions) ? raw.divisions : []) {
     if (!isRecord(division) || typeof division.id !== "string") continue;
     const teams = (Array.isArray(division.teams) ? division.teams : []).flatMap((team) =>
-      isRecord(team) && typeof team.id === "string" ? [{ id: team.id }] : [],
+      isRecord(team) && typeof team.id === "string" ? [{ id: team.id.trim() }] : [],
     );
-    divisions.push({ id: division.id, teams });
+    divisions.push({ id: division.id.trim(), teams });
   }
   return { season, divisions, venues };
 }
