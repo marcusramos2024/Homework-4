@@ -7,6 +7,9 @@ import { execFileSync } from "node:child_process";
  * dependency, so seeding goes through the Prisma CLI.
  */
 export function runSql(script: string): void {
+  if (!process.env.CI && process.env.E2E_ALLOW_DEV_DB !== "1") {
+    throw new Error("E2E seeding runs only in CI, or locally with E2E_ALLOW_DEV_DB=1");
+  }
   execFileSync("npx", ["prisma", "db", "execute", "--stdin"], {
     input: script,
     stdio: ["pipe", "ignore", "inherit"],
