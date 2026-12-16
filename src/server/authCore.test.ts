@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { createAuth, type AuthStore, type Identity, type MembershipRow } from "./authCore";
+import {
+  createAuth,
+  verifiedEmail,
+  type AuthStore,
+  type Identity,
+  type MembershipRow,
+} from "./authCore";
 
 type Fakes = {
   signedInAs?: string | null;
@@ -198,5 +204,22 @@ describe("requireCaptainOf", () => {
   it("rejects a coordinator of the team's league", async () => {
     const { auth } = setup({ signedInAs: alice.clerkId, users: [alice], memberships: [coordOfA] });
     expect(await auth.requireCaptainOf("team-a1")).toEqual(forbidden);
+  });
+});
+
+describe("verifiedEmail", () => {
+  const address = (status: string | null) => ({
+    emailAddress: "sam@example.edu",
+    verification: status === null ? null : { status },
+  });
+
+  it("keeps a verified email", () => {
+    expect(verifiedEmail(address("verified"))).toBe("sam@example.edu");
+  });
+
+  it("drops an email nobody proved they own, since roles are granted by email", () => {
+    expect(verifiedEmail(address("unverified"))).toBeNull();
+    expect(verifiedEmail(address(null))).toBeNull();
+    expect(verifiedEmail(null)).toBeNull();
   });
 });
