@@ -4,8 +4,9 @@ import { lit, runSql } from "./helpers/sql";
 import { E2E_USERS, canRunSignedInFlows, ensureClerkUsers } from "./helpers/users";
 
 // docs/testing.md E2E flow 2 (#16): a captain reports a score, the other captain confirms
-// it, and the public page updates. There is no UI for granting captain roles yet, so the
-// league, a game that has already started, and both captaincies are seeded directly.
+// it, and the public page updates. The coordinator grants both captaincies on the manage page
+// (#37). Only the published league and a game that has already started are seeded directly,
+// because the app can't schedule a game in the past.
 test.describe("score flow", () => {
   test.skip(!canRunSignedInFlows(), "needs Clerk keys and a database");
 
@@ -25,21 +26,12 @@ test.describe("score flow", () => {
     const clerkIds = await ensureClerkUsers();
     const yesterday = isoDay(-1);
 
-    const users = (["homeCaptain", "awayCaptain"] as const).map(
-      (key) =>
-        `INSERT INTO "User" (id, "clerkId", email, "displayName", "updatedAt")
-         VALUES (${lit(`e2e_user_${key}_${suffix}`)}, ${lit(clerkIds[key])}, ${lit(E2E_USERS[key].email)},
-                 ${lit(E2E_USERS[key].firstName)}, now())
-         ON CONFLICT ("clerkId") DO NOTHING;`,
-    );
-    const captaincy = (key: "homeCaptain" | "awayCaptain", teamId: string) =>
-      `INSERT INTO "Membership" (id, "userId", "leagueId", role, "teamId", "grantedAt")
-       SELECT ${lit(`e2e_member_${key}_${suffix}`)}, id, ${lit(ids.league)}, 'CAPTAIN', ${lit(teamId)}, now()
-       FROM "User" WHERE "clerkId" = ${lit(clerkIds[key])};`;
-
     runSql(
       [
-        ...users,
+        `INSERT INTO "User" (id, "clerkId", email, "displayName", "updatedAt")
+         VALUES (${lit(`e2e_user_coordinator_${suffix}`)}, ${lit(clerkIds.coordinator)},
+                 ${lit(E2E_USERS.coordinator.email)}, ${lit(E2E_USERS.coordinator.firstName)}, now())
+         ON CONFLICT ("clerkId") DO NOTHING;`,
         `INSERT INTO "League" (id, name, sport, "seasonStart", "seasonEnd", "timeZone", "publishedAt", "updatedAt")
          VALUES (${lit(ids.league)}, ${lit(`E2E Scores ${suffix}`)}, 'Volleyball',
                  ${lit(isoDay(-30))}, ${lit(isoDay(30))}, 'UTC', now(), now());`,
@@ -54,8 +46,9 @@ test.describe("score flow", () => {
         `INSERT INTO "Game" (id, "leagueId", "divisionId", "homeTeamId", "awayTeamId", "timeSlotId", round, published, "updatedAt")
          VALUES (${lit(ids.game)}, ${lit(ids.league)}, ${lit(ids.division)}, ${lit(ids.homeTeam)},
                  ${lit(ids.awayTeam)}, ${lit(ids.slot)}, 1, true, now());`,
-        captaincy("homeCaptain", ids.homeTeam),
-        captaincy("awayCaptain", ids.awayTeam),
+        `INSERT INTO "Membership" (id, "userId", "leagueId", role, "grantedAt")
+         SELECT ${lit(`e2e_member_${suffix}`)}, id, ${lit(ids.league)}, 'COORDINATOR', now()
+         FROM "User" WHERE "clerkId" = ${lit(clerkIds.coordinator)};`,
       ].join("\n"),
     );
   });
@@ -65,17 +58,38 @@ test.describe("score flow", () => {
     runSql(`DELETE FROM "League" WHERE id = ${lit(ids.league)};`);
   });
 
-  test("one captain reports, the other confirms, and the public schedule and standings update", async ({
+  test("the coordinator adds both captains, one reports, the other confirms, and the public schedule and standings update", async ({
     browser,
   }) => {
+    // Opening the dashboard creates each captain's User row, so they can be found by email.
     const reporter = await signedInPage(browser, "homeCaptain");
+    const confirmer = await signedInPage(browser, "awayCaptain");
+    for (const captain of [reporter, confirmer]) {
+      await captain.goto("/dashboard");
+      await expect(captain.getByText(/not in any leagues yet/)).toBeVisible();
+    }
+
+    const coordinator = await signedInPage(browser, "coordinator");
+    await coordinator.goto(`/leagues/${ids.league}/manage`);
+    for (const [team, email] of [
+      [names.home, E2E_USERS.homeCaptain.email],
+      [names.away, E2E_USERS.awayCaptain.email],
+    ]) {
+      const roster = coordinator.getByRole("group", { name: `${team} roster` });
+      await roster.getByLabel("Email").fill(email);
+      await roster.getByLabel("Role").selectOption("CAPTAIN");
+      await roster.getByRole("button", { name: "Add member" }).click();
+      await expect(roster.getByRole("listitem").filter({ hasText: email })).toContainText(
+        "Captain",
+      );
+    }
+
     await reporter.goto(`/teams/${ids.homeTeam}`);
     await reporter.getByLabel(names.home, { exact: true }).fill("3");
     await reporter.getByLabel(names.away, { exact: true }).fill("1");
     await reporter.getByRole("button", { name: "Report score" }).click();
     await expect(reporter.getByText(/Waiting for .* to confirm/)).toBeVisible();
 
-    const confirmer = await signedInPage(browser, "awayCaptain");
     await confirmer.goto(`/teams/${ids.awayTeam}`);
     await confirmer.getByRole("button", { name: "Confirm" }).click();
     await expect(confirmer.getByText("Final:")).toBeVisible();

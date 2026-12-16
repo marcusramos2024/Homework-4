@@ -6,7 +6,9 @@ import { initialFormState, type FormState } from "./formState";
 type Props = {
   action: (state: FormState, formData: FormData) => Promise<FormState>;
   submitLabel: string;
-  children: ReactNode;
+  /** Accessible name for the button when the label alone is ambiguous, e.g. in a list. */
+  submitAriaLabel?: string;
+  children?: ReactNode;
   /** Clear the fields after a successful save (for "add" forms). */
   resetOnSuccess?: boolean;
   className?: string;
@@ -18,7 +20,14 @@ type Props = {
  * validation error, so the submit is dispatched by hand and only "add" forms reset.
  * The `action` attribute stays for submits before hydration.
  */
-export function ActionForm({ action, submitLabel, children, resetOnSuccess, className }: Props) {
+export function ActionForm({
+  action,
+  submitLabel,
+  submitAriaLabel,
+  children,
+  resetOnSuccess,
+  className,
+}: Props) {
   const [state, formAction, pending] = useActionState(action, initialFormState);
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -41,6 +50,7 @@ export function ActionForm({ action, submitLabel, children, resetOnSuccess, clas
       <button
         type="submit"
         disabled={pending}
+        aria-label={submitAriaLabel}
         className="h-9 rounded-md bg-zinc-900 px-4 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
       >
         {pending ? "Saving…" : submitLabel}

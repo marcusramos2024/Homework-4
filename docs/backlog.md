@@ -3,7 +3,10 @@
 Items to open as GitHub issues.
 
 - If we ever add league deletion: `Game.timeSlot` and `RescheduleProposal.fromSlot` are `ON DELETE RESTRICT`, so deleting a league with a slotted game can fail mid-cascade. Handle it (e.g. `NoAction`) and add an integration test first.
-- Membership revocation is a hard delete, so a removed role leaves no trail. Add soft delete (`revokedAt`/`revokedById`) or an append-only audit table before a membership-management service ships.
+- Membership revocation is a hard delete. `memberService` logs each removal (who, whom, role, team, when), but the database keeps no trail. Add soft delete (`revokedAt`/`revokedById`) or an append-only audit table.
+- `User.email` is copied from Clerk once and never refreshed. Someone who changes their email, or had none verified on their first visit, can't be added to a team until their row is refreshed.
+- Any signed-in user can create a league and so check whether an email has an account (`member.not_added` logs it). Add a per-user rate limit, or pending invitations that answer the same either way.
+- Score writes don't re-check captaincy inside the transaction, so a captain removed mid-request can still finish that one request.
 
 ## Security review lows (PR #19)
 

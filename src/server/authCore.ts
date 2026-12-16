@@ -8,6 +8,16 @@ import { err, ok, type Result } from "@/lib/result";
 
 export type Profile = { email: string | null; displayName: string | null };
 
+/**
+ * The address if its owner proved they control it, else null. Coordinators grant roles by
+ * email (#37), so an unverified one could let someone claim another person's place on a team.
+ */
+export function verifiedEmail(
+  address: { emailAddress: string; verification: { status: string } | null } | null,
+): string | null {
+  return address?.verification?.status === "verified" ? address.emailAddress : null;
+}
+
 export type Identity = {
   /** Clerk user ID of the signed-in caller, or null when signed out. */
   currentClerkUserId(): Promise<string | null>;

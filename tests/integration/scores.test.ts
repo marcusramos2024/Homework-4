@@ -336,6 +336,25 @@ describe.skipIf(!hasTestDb)("score reporting (US-5) against the database", () =>
       });
     });
 
+    it("does not let a captain who switched teams confirm their own report (#37)", async () => {
+      await member("mover", ids.league, "CAPTAIN", ids.home);
+      const gameId = await game();
+      const report = await as("mover").reportScore({ gameId, homeScore: 9, awayScore: 0 });
+      if (!report.ok) throw new Error(report.error.code);
+      await db.membership.updateMany({
+        where: { userId: userIds.get("mover"), leagueId: ids.league },
+        data: { teamId: ids.away },
+      });
+      const target = { reportId: report.value.reportId };
+      expect(await as("mover").confirmScore(target)).toEqual({
+        ok: false,
+        error: { code: "FORBIDDEN" },
+      });
+      expect((await scoresOf(gameId)).status).toBe("SCHEDULED");
+      // Disputing is still open to them: it only sends the score to the coordinator.
+      expect((await as("mover").disputeScore({ ...target, note: "switched teams" })).ok).toBe(true);
+    });
+
     it("does not let a confirmed score be disputed, confirmed again or re-reported", async () => {
       const { gameId, reportId } = await reported();
       await as("capAway").confirmScore({ reportId });

@@ -2,19 +2,18 @@
 
 Intramural league scheduling for university rec programs. Coordinators build leagues and publish schedules, captains manage teams and report scores, players RSVP, and the public sees schedules and standings. Built by Marcus Ramos and Theodore Pei for CS 6983 Project 3.
 
-Status: US-1 to US-6 are built, tested and on `main`:
+Status: US-1 to US-7 are built, tested and on `main`:
 
 - league setup
+- captain and player rosters, added by email on the manage page (#37)
 - blackouts
 - generate and publish
 - cancel and reschedule
 - score reporting
 - RSVP
+- standings and playoff bracket
 
-Two Playwright E2E flows run in CI. Not built yet:
-
-- US-7 standings, seeding and bracket (#12, Theodore). There is no public standings page; the public schedule shows final scores instead.
-- A UI for granting captain and player memberships. Tests seed them.
+Two Playwright E2E flows run in CI. Not built yet: a UI for adding a second coordinator to a league.
 
 Check what exists before assuming a file or helper is there.
 
@@ -83,17 +82,21 @@ CI (`.github/workflows/`): `ci.yml` runs lint + `format:check`, typecheck, test 
   - a score report's team is the game's home or away team (`scoreService`)
   - an RSVP's user is on one of the game's teams (`rsvpService`)
   - a game's two teams differ and are in the game's division (`scheduleService`)
-- Still unchecked, because nothing grants memberships yet: captain/player memberships have a team and coordinator memberships don't, and a user is captain or player on at most one team per league.
+  - a captain or player membership has a team, and a person holds at most one of them per league (`memberService`)
+- Never grant anything from the stored `User.email` alone: it's copied once, isn't unique and can be out of date. `memberService` uses it to find candidates, then asks Clerk (`currentEmail`) which one holds that verified email now. Prisma's `mode: "insensitive"` is `ILIKE`, so `_` and `%` in the value are wildcards; compare exactly afterwards.
+- A `User` row is created by the first `requireUser()` call, not by signing in. The header's sign-in button always lands on `/dashboard`, which makes that call.
 - Writes that must not race publish or each other take `lockLeague(tx, leagueId)` from `src/server/leagueLock.ts` (`SELECT ... FOR UPDATE` on the league row) and re-check `publishedAt` inside the transaction. These are:
   - league setup edits (`editLocked`)
   - blackout adds and removes
   - generate and publish
   - reschedule proposals (cancel, close venue, approve, reject)
 
+  Adding a team member takes the lock too, but skips the `publishedAt` check: rosters stay open after publish.
+
   Score writes lock the game row (`FOR UPDATE`). RSVP writes take a shared lock on it (`FOR SHARE`), so cancels and score confirmations wait for them.
 
 - Long searches (generate, reschedule) run before the lock. They then re-lock, compare an input fingerprint and return `STALE_INPUT` if anything changed.
-- Audit log lines are `{ event, leagueId or teamId, ..., userId, at }`, with IDs only, never emails or names. They come from `scoreService` (reported, confirmed, disputed, resolved), `scheduleService`, `blackoutService` and `rescheduleService`. The last three also log refused attempts as `*.denied`, leaving out `userId` when the caller is signed out. League setup and RSVPs are not logged.
+- Audit log lines are `{ event, leagueId or teamId, ..., userId, at }`, with IDs only, never emails or names. They come from `scoreService` (reported, confirmed, disputed, resolved), `scheduleService`, `blackoutService`, `rescheduleService` and `memberService` (added, removed, not_added). The last four also log refused attempts as `*.denied`, leaving out `userId` when the caller is signed out. League setup and RSVPs are not logged.
 - Integration tests use `tests/integration/helpers/testDb.ts`. Each file creates its own rows with a random suffix and deletes them in `afterAll`, so files can run in parallel. Without `DATABASE_URL_TEST` they skip locally and fail in CI.
 - Inside the Claude Code sandbox, the npm scripts can't read `.env.local`, which is denied, so `DATABASE_URL_TEST` is unset.
   - Agents run the integration tests against Prisma's local Postgres: `npx prisma dev --name <x>`, then `DATABASE_URL_TEST=<its url> npm run db:migrate:test` and `DATABASE_URL_TEST=... npx vitest run --no-file-parallelism`. The local server fails on parallel files and true concurrency tests with "unnamed prepared statement does not exist".
@@ -151,16 +154,18 @@ src/lib/auth/        pure role and captaincy rules
 src/lib/league/      league input schema and validation
 src/lib/scheduler/   roundRobin, assignSlots, validateSchedule, reschedule (pure, seeded, step-capped)
 src/lib/scores/      score report rules
+src/lib/members/     roster rules: who can be added to a team, matching by email
 src/lib/rsvp/        RSVP rules and turnout
-src/lib/standings/   pure standings, tiebreakers, seeding (#12, not merged yet)
-src/app/leagues/     /leagues/new, /leagues/[id]/manage (coordinator), /leagues/[id]/schedule (public)
+src/lib/standings/   pure standings, tiebreakers, seeding
+src/app/leagues/     /leagues/new, /leagues/[id]/manage (coordinator), /leagues/[id]/schedule and
+                     /leagues/[id]/standings (public)
 src/app/teams/       /teams/[teamId] (team captain and players; captain-only sections gated)
-src/app/_actions/    server actions for schedule, reschedule, scores, rsvp
+src/app/_actions/    server actions for schedule, reschedule, scores, rsvp, members
 src/components/  UI components
 tests/integration/   service tests against a test database
 tests/e2e/       Playwright specs: coordinator flow, score flow, smoke. global.setup.ts creates
-                 +clerk_test users in the Clerk dev instance (sk_test_ keys only); data with no UI
-                 (captain memberships) is seeded via `prisma db execute`, never the generated client
+                 +clerk_test users in the Clerk dev instance (sk_test_ keys only); data the UI can't
+                 make (a game in the past) is seeded via `prisma db execute`, never the generated client
                  (Playwright loads .ts as CJS and the client uses import.meta). Seeding runs only in
                  CI or with E2E_ALLOW_DEV_DB=1.
 docs/            PRD, ADRs, testing, plans

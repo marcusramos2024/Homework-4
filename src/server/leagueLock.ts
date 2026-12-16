@@ -5,6 +5,7 @@ export type LockedLeague = { publishedAt: Date | null };
 /**
  * Locks the league row until the transaction ends, so these run one at a time per league:
  * setup edits (leagueService, via editLocked), blackout adds and removes (blackoutService),
+ * adding team members (memberService, which doesn't check publishedAt: rosters stay open),
  * generating and publishing the schedule (scheduleService), and cancelling, closing a venue,
  * approving and rejecting reschedule proposals (rescheduleService). Returns publishedAt as
  * read under the lock, or null if the league doesn't exist. Each caller checks publishedAt

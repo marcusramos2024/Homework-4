@@ -22,7 +22,9 @@ function AuthControls() {
   return (
     <>
       <Show when="signed-out">
-        <SignInButton>
+        {/* Forced: Clerk would otherwise send people back to the page they came from, and only
+            the dashboard creates the User row a coordinator needs to add them to a team. */}
+        <SignInButton forceRedirectUrl="/dashboard" signUpForceRedirectUrl="/dashboard">
           <button
             type="button"
             className="rounded-full border border-black/10 px-4 py-1.5 text-sm font-medium dark:border-white/15"

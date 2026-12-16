@@ -167,6 +167,7 @@ const reportWithGame = {
   id: true,
   status: true,
   reportingTeamId: true,
+  reportedById: true,
   homeScore: true,
   awayScore: true,
   game: { select: { id: true, leagueId: true, homeTeamId: true, awayTeamId: true } },
@@ -348,6 +349,9 @@ export function createScoreService({
     const responder = await asResponder(parsed.data.reportId);
     if (!responder.ok) return responder;
     const { report, userId } = responder.value;
+    // A captain moved to the other team (#37) is the opposing captain now, but can't confirm
+    // the score they reported themselves. They can still dispute it.
+    if (report.reportedById === userId) return err(FORBIDDEN);
     const score = { homeScore: report.homeScore, awayScore: report.awayScore };
     const at = now();
 
