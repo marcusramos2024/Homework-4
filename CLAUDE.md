@@ -83,8 +83,8 @@ CI (`.github/workflows/`): `ci.yml` runs lint + `format:check`, typecheck, test 
   - an RSVP's user is on one of the game's teams (`rsvpService`)
   - a game's two teams differ and are in the game's division (`scheduleService`)
   - a captain or player membership has a team, and a person holds at most one of them per league (`memberService`)
-- `User.email` decides who gets a role when a coordinator adds someone, so `auth.ts` stores it only if Clerk says it's verified. It isn't unique: compare it exactly with `matchByEmail` and refuse more than one match. Prisma's `mode: "insensitive"` is `ILIKE`, so `_` and `%` in the value are wildcards.
-- A `User` row is created by the first `requireUser()` call, not by signing in. Sign-in lands on `/dashboard`, which makes that call.
+- Never grant anything from the stored `User.email` alone: it's copied once, isn't unique and can be out of date. `memberService` uses it to find candidates, then asks Clerk (`currentEmail`) which one holds that verified email now. Prisma's `mode: "insensitive"` is `ILIKE`, so `_` and `%` in the value are wildcards; compare exactly afterwards.
+- A `User` row is created by the first `requireUser()` call, not by signing in. Sign-in falls back to `/dashboard`, which makes that call, unless Clerk was given another redirect.
 - Writes that must not race publish or each other take `lockLeague(tx, leagueId)` from `src/server/leagueLock.ts` (`SELECT ... FOR UPDATE` on the league row) and re-check `publishedAt` inside the transaction. These are:
   - league setup edits (`editLocked`)
   - blackout adds and removes

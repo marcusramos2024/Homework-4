@@ -1,3 +1,4 @@
+import { isClerkAPIResponseError } from "@clerk/nextjs/errors";
 import { auth, clerkClient } from "@clerk/nextjs/server";
 import { createAuth, verifiedEmail, type Identity } from "./authCore";
 import { prismaAuthStore } from "./authStore";
@@ -28,6 +29,19 @@ export const { requireUser, requireRole, requireCaptainOf } = createAuth({
   identity: clerkIdentity,
   store: prismaAuthStore(db),
 });
+
+/**
+ * The account's verified primary email as Clerk has it now, or null if it has none or the
+ * account was deleted. Any other Clerk failure throws, so a grant never goes ahead unchecked.
+ */
+export async function currentEmail(clerkId: string): Promise<string | null> {
+  try {
+    return (await clerkIdentity.profile(clerkId)).email;
+  } catch (e) {
+    if (isClerkAPIResponseError(e) && e.status === 404) return null;
+    throw e;
+  }
+}
 
 export type { AuthError, MemberContext, SessionUser } from "./authCore";
 export type { Role } from "@/lib/auth/permissions";

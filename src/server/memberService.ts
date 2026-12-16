@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Prisma, PrismaClient } from "@/generated/prisma/client";
+import type { PrismaClient } from "@/generated/prisma/client";
 import {
   addMemberSchema,
   matchByEmail,
@@ -17,8 +17,11 @@ import { lockLeague } from "./leagueLock";
 // them. Allowed while the league is published, since a roster change doesn't move any game.
 // - The league always comes from the loaded team or membership row, never from the client,
 //   and the caller must be COORDINATOR there. A missing row is answered like someone else's.
-// - The role check runs before the input is validated or any user is looked up, so only a
-//   coordinator can learn whether an email has an account.
+// - The role check runs before the input is validated or any user is looked up. A coordinator
+//   does learn whether an email has an account; anyone signed in can create a league, so
+//   failed lookups are logged.
+// - The stored User.email only finds candidates. Who gets the role is decided by asking Clerk
+//   for each candidate's verified email now, since the stored one may be old or unverified.
 // - Only an email and role are ever returned about a member: no names or user IDs.
 // - Only CAPTAIN and PLAYER rows can be created or removed here, never COORDINATOR.
 
@@ -50,12 +53,23 @@ export type MemberLogEntry =
       userId: string;
       at: string;
     }
+  /** A coordinator's add that was refused. Repeated NO_SUCH_USER from one user is probing. */
+  | {
+      event: "member.not_added";
+      reason: (EmailMatchError | MemberConflict)["code"];
+      leagueId: string;
+      teamId: string;
+      userId: string;
+      at: string;
+    }
   /** leagueId is missing when the target row doesn't exist; userId when signed out. */
   | { event: "member.denied"; leagueId?: string; userId?: string; at: string };
 
 type Deps = {
   db: PrismaClient;
   auth: Pick<Auth, "requireUser" | "requireRole">;
+  /** The account's verified primary email right now, or null if it has none or is gone. */
+  currentEmail: (clerkId: string) => Promise<string | null>;
   now?: () => Date;
   log?: (entry: MemberLogEntry) => void;
 };
@@ -71,6 +85,7 @@ const isTeamRole = (role: string): role is TeamRole => TEAM_ROLES.some((r) => r 
 export function createMemberService({
   db,
   auth,
+  currentEmail,
   now = () => new Date(),
   log = (entry) => console.info(JSON.stringify(entry)),
 }: Deps): MemberService {
@@ -95,13 +110,17 @@ export function createMemberService({
     return ok(userId);
   }
 
-  async function findByEmail(tx: Prisma.TransactionClient, email: string) {
+  async function findByEmail(email: string): Promise<Result<{ id: string }, EmailMatchError>> {
     // "insensitive" compiles to ILIKE, where "_" is a wildcard; matchByEmail compares exactly.
-    const candidates = await tx.user.findMany({
+    const stored = await db.user.findMany({
       where: { email: { equals: email, mode: "insensitive" } },
-      select: { id: true, email: true },
+      select: { id: true, clerkId: true, email: true },
     });
-    return matchByEmail(candidates, email);
+    const candidates = stored.filter((user) => user.email?.toLowerCase() === email);
+    const current = await Promise.all(
+      candidates.map(async ({ id, clerkId }) => ({ id, email: await currentEmail(clerkId) })),
+    );
+    return matchByEmail(current, email);
   }
 
   return {
@@ -120,44 +139,57 @@ export function createMemberService({
       if (!parsed.success) return invalidInput(parsed.error);
       const { email, role } = parsed.data;
       const grantedAt = now();
+      const refused = (
+        error: EmailMatchError | MemberConflict,
+      ): Result<never, MemberServiceError> => {
+        log({
+          event: "member.not_added",
+          reason: error.code,
+          leagueId: team.leagueId,
+          teamId: team.id,
+          userId: caller.value,
+          at: grantedAt.toISOString(),
+        });
+        return err(error);
+      };
 
-      const added = await db.$transaction(
-        async (tx): ServiceResult<{ id: string; memberId: string }> => {
-          // Serializes adds in this league, so two can't both pass the one-team check.
-          if (!(await lockLeague(tx, team.leagueId))) return err({ code: "FORBIDDEN" });
-          const user = await findByEmail(tx, email);
-          if (!user.ok) return user;
-          const grants = await tx.membership.findMany({
-            where: { userId: user.value.id, leagueId: team.leagueId },
-            select: { leagueId: true, role: true, teamId: true },
-          });
-          const conflict = memberConflict(grants, team);
-          if (conflict) return err(conflict);
-          const row = await tx.membership.create({
-            data: {
-              userId: user.value.id,
-              leagueId: team.leagueId,
-              teamId: team.id,
-              role,
-              grantedById: caller.value,
-              grantedAt,
-            },
-            select: { id: true },
-          });
-          return ok({ id: row.id, memberId: user.value.id });
-        },
-      );
+      // Asks Clerk, so it runs before the transaction: no network call under the league lock.
+      const user = await findByEmail(email);
+      if (!user.ok) return refused(user.error);
+
+      const added = await db.$transaction(async (tx): ServiceResult<{ id: string }> => {
+        // Serializes adds in this league, so two can't both pass the one-team check.
+        if (!(await lockLeague(tx, team.leagueId))) return err({ code: "FORBIDDEN" });
+        const grants = await tx.membership.findMany({
+          where: { userId: user.value.id, leagueId: team.leagueId },
+          select: { leagueId: true, role: true, teamId: true },
+        });
+        const conflict = memberConflict(grants, team);
+        if (conflict) return refused(conflict);
+        const row = await tx.membership.create({
+          data: {
+            userId: user.value.id,
+            leagueId: team.leagueId,
+            teamId: team.id,
+            role,
+            grantedById: caller.value,
+            grantedAt,
+          },
+          select: { id: true },
+        });
+        return ok(row);
+      });
       if (!added.ok) return added;
       log({
         event: "member.added",
         leagueId: team.leagueId,
         teamId: team.id,
-        memberId: added.value.memberId,
+        memberId: user.value.id,
         role,
         userId: caller.value,
         at: grantedAt.toISOString(),
       });
-      return ok({ id: added.value.id });
+      return added;
     },
 
     async removeMember(rawMembershipId) {
