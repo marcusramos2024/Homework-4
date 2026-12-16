@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { PrismaClient } from "@/generated/prisma/client";
-import { seedBracket, type BracketMatch } from "@/lib/standings/bracket";
+import type { Result } from "@/lib/result";
+import { seedBracket, type BracketError, type BracketMatch } from "@/lib/standings/bracket";
 import { computeStandings, type StandingRow } from "@/lib/standings/standings";
 
 /** One published game, with nothing personal: team, division and venue names only. */
@@ -28,8 +29,8 @@ export type PublicSchedule = {
 export type PublicDivisionStandings = {
   division: string;
   rows: StandingRow[];
-  /** First-round playoff matches, or null if the division has fewer teams than the playoff size. */
-  bracket: BracketMatch[] | null;
+  /** First-round playoff matches, or why there are none (odd playoff size, too few teams). */
+  bracket: Result<BracketMatch[], BracketError>;
 };
 
 export type PublicStandings = {
@@ -151,11 +152,10 @@ export function createPublicRead(db: PrismaClient): PublicRead {
         const standings = computeStandings(division.teams, games);
         // The schema keeps games inside their division and scores validated, so this is a bug.
         if (!standings.ok) throw new Error(`standings failed: ${standings.error.code}`);
-        const bracket = seedBracket(standings.value, league.playoffTeams);
         return {
           division: division.name,
           rows: standings.value,
-          bracket: bracket.ok ? bracket.value : null,
+          bracket: seedBracket(standings.value, league.playoffTeams),
         };
       });
       return {

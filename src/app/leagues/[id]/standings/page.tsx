@@ -115,9 +115,9 @@ function Division({
         <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
           Playoff bracket (top {playoffTeams})
         </h3>
-        {division.bracket ? (
+        {division.bracket.ok ? (
           <ul className="divide-y divide-black/10 rounded-lg border border-black/10 dark:divide-white/15 dark:border-white/15">
-            {division.bracket.map((match) => (
+            {division.bracket.value.map((match) => (
               <li key={match.highSeed} className="flex items-center gap-2 px-4 py-3">
                 <span className="tabular-nums text-zinc-500">({match.highSeed})</span>
                 <span className="font-medium">{nameOf.get(match.highTeamId)}</span>
@@ -129,7 +129,9 @@ function Division({
           </ul>
         ) : (
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
-            Not enough teams in this division for a {playoffTeams}-team bracket.
+            {division.bracket.error.code === "NOT_ENOUGH_TEAMS"
+              ? `Not enough teams in this division for a ${playoffTeams}-team bracket.`
+              : `No bracket: the playoff size must be an even number of at least 2 (it is ${playoffTeams}).`}
           </p>
         )}
       </div>
