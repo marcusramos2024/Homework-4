@@ -83,6 +83,21 @@ describe("validateLeague", () => {
       ]);
     });
 
+    it("trims division and team ids in the salvage path before duplicate checks", () => {
+      const input = validLeagueInput();
+      input.name = "";
+      input.divisions.push({
+        id: " div-open ",
+        name: "Copy",
+        teams: [{ id: " team-1 ", name: "X" }],
+      });
+      expect(errorsFor(input)).toEqual([
+        expect.objectContaining({ code: "INVALID_INPUT", path: "name" }),
+        { code: "DUPLICATE_ID", kind: "division", id: "div-open" },
+        { code: "DUPLICATE_ID", kind: "team", id: "team-1" },
+      ]);
+    });
+
     it("returns only the input error when the whole thing is not an object", () => {
       expect(errorsFor("not a league").map((e) => e.code)).toEqual(["INVALID_INPUT"]);
       expect(errorsFor(null).map((e) => e.code)).toEqual(["INVALID_INPUT"]);
@@ -91,6 +106,18 @@ describe("validateLeague", () => {
     it("ignores venues that are too broken to check", () => {
       const input = { ...validLeagueInput(), venues: [{ name: "no id" }, "junk"] };
       expect(errorsFor(input).every((e) => e.code === "INVALID_INPUT")).toBe(true);
+    });
+
+    it("skips venues whose trimmed id is empty in the salvage path", () => {
+      const input = validLeagueInput();
+      input.venues[0].id = "   ";
+      input.venues[0].slots[0].date = "2027-06-01";
+      input.venues[1].id = "   ";
+      input.venues[1].slots[0].date = "2027-06-01";
+      expect(errorsFor(input)).toEqual([
+        expect.objectContaining({ code: "INVALID_INPUT", path: "venues.0.id" }),
+        expect.objectContaining({ code: "INVALID_INPUT", path: "venues.1.id" }),
+      ]);
     });
   });
 

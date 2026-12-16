@@ -127,19 +127,21 @@ function salvage(input: unknown): LeagueIds & { season: Season | null } {
   const venues: VenueSlots[] = [];
   for (const venue of Array.isArray(raw.venues) ? raw.venues : []) {
     if (!isRecord(venue) || typeof venue.id !== "string" || !Array.isArray(venue.slots)) continue;
+    const id = venue.id.trim();
+    if (id.length === 0) continue;
     const slots = venue.slots.flatMap((slot) => {
       const result = timeSlotSchema.safeParse(slot);
       return result.success ? [result.data] : [];
     });
-    venues.push({ id: venue.id.trim(), slots });
+    venues.push({ id, slots });
   }
   const divisions: DivisionIds[] = [];
   for (const division of Array.isArray(raw.divisions) ? raw.divisions : []) {
     if (!isRecord(division) || typeof division.id !== "string") continue;
     const teams = (Array.isArray(division.teams) ? division.teams : []).flatMap((team) =>
-      isRecord(team) && typeof team.id === "string" ? [{ id: team.id }] : [],
+      isRecord(team) && typeof team.id === "string" ? [{ id: team.id.trim() }] : [],
     );
-    divisions.push({ id: division.id, teams });
+    divisions.push({ id: division.id.trim(), teams });
   }
   return { season, divisions, venues };
 }
