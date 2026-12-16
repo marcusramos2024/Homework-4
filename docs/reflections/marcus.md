@@ -21,5 +21,3 @@ Going into Project 3, I assumed the hard part would be getting Claude Code to wr
 **I should have checked the real app earlier.** We didn't post standups during the sprints, which made gaps like the untouched standings work less visible. I also relied on long autonomous runs, which were fast but meant I didn't click through production until the end. That's how we found there was no UI to make someone a captain; the tests had been seeding it in the database.
 
 Overall, my role shifted from writing code to setting guardrails, making the decisions the AI shouldn't make (cutting the AI feature, choosing Clerk, separating databases per environment) and reviewing the results. It was less typing, but not less thinking.
-
-_I used Claude to help draft this reflection from our project history, then edited it._
