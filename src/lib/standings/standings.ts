@@ -73,6 +73,19 @@ function checkGame(game: ConfirmedGame, tallies: Map<string, Tally>): StandingsE
   return null;
 }
 
+/** Games `teamId` won against `opponentId`. */
+function headToHeadWins(games: ConfirmedGame[], teamId: string, opponentId: string): number {
+  return games.filter(
+    (game) =>
+      (game.homeTeamId === teamId &&
+        game.awayTeamId === opponentId &&
+        game.homeScore > game.awayScore) ||
+      (game.awayTeamId === teamId &&
+        game.homeTeamId === opponentId &&
+        game.awayScore > game.homeScore),
+  ).length;
+}
+
 /** Builds the standings table for one division from its teams and confirmed games. */
 export function computeStandings(
   teams: Team[],
@@ -96,6 +109,10 @@ export function computeStandings(
     record(away, game.awayScore, game.homeScore);
   }
 
-  const ordered = [...tallies.values()].sort((a, b) => b.wins - a.wins);
+  const ordered = [...tallies.values()].sort(
+    (a, b) =>
+      b.wins - a.wins ||
+      headToHeadWins(games, b.teamId, a.teamId) - headToHeadWins(games, a.teamId, b.teamId),
+  );
   return ok(ordered.map((tally, index) => ({ ...tally, rank: index + 1 })));
 }
