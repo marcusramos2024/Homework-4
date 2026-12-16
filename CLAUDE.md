@@ -2,7 +2,23 @@
 
 Intramural league scheduling for university rec programs. Coordinators build leagues and publish schedules, captains manage teams and report scores, players RSVP, and the public sees schedules and standings. Built by Marcus Ramos and Theodore Pei for CS 6983 Project 3.
 
-Status: early. Built so far: the Prisma schema and first migration, Clerk sign-in, the `require*` auth helpers, league validation and the round-robin generator. Services, pages and the rest of `src/lib` are still to come. Check what exists before assuming a file or helper is there.
+Status: US-1 to US-6 are built, tested and on `main`:
+
+- league setup
+- blackouts
+- generate and publish
+- cancel and reschedule
+- score reporting
+- RSVP
+
+Two Playwright E2E flows run in CI. Not built yet:
+
+- US-7 standings, seeding and bracket (#12, Theodore). There is no public standings page; the public schedule shows final scores instead.
+- A UI for granting captain and player memberships. Tests seed them.
+
+Check what exists before assuming a file or helper is there.
+
+Live: https://homework-4-zeta.vercel.app
 
 Requirements and acceptance criteria: @docs/PRD.md
 Architecture decisions: @docs/architecture.md
@@ -63,8 +79,26 @@ CI (`.github/workflows/`): `ci.yml` runs lint + `format:check`, typecheck, test 
 - `deploy.yml` runs `prisma migrate deploy` after `vercel build` and before `vercel deploy`: the preview job against the `preview` branch (only if the Preview env has `FIXTURE_DB_TARGET=preview`, as a guard against migrating prod from a PR), the production job against `main`. The migration URL comes from GitHub repo secrets (`PREVIEW_DATABASE_URL_UNPOOLED`, `PROD_DATABASE_URL_UNPOOLED`) passed as `DATABASE_URL_UNPOOLED`, not from the pulled env file: `vercel pull` writes sensitive vars as empty strings (P1013). Keep these secrets in sync with Vercel's `DATABASE_URL_UNPOOLED` when a Neon URL changes. All open PRs share the `preview` branch, so a PR's migration is visible to other previews until it merges. `deploy.yml` runs from `main` (`workflow_run`), so changes to it only apply after merge.
 - Vercel env needs `CLERK_SECRET_KEY` and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` in every environment the app runs in (Preview included), or `clerkMiddleware` returns 500 on every request.
 - Migrations reach production before the new code, so keep them additive (expand/contract): add columns and tables freely, but drop or rename only in a later release, after no deployed code uses the old shape.
-- Not enforced by the schema yet, so services must check: a score report's team is the game's home or away team; an RSVP's user is on one of the game's teams; a game's two teams differ and are in the game's division; captain/player memberships have a team and coordinator memberships don't.
+- Not enforced by the schema, so services check them:
+  - a score report's team is the game's home or away team (`scoreService`)
+  - an RSVP's user is on one of the game's teams (`rsvpService`)
+  - a game's two teams differ and are in the game's division (`scheduleService`)
+- Still unchecked, because nothing grants memberships yet: captain/player memberships have a team and coordinator memberships don't, and a user is captain or player on at most one team per league.
+- Writes that must not race publish or each other take `lockLeague(tx, leagueId)` from `src/server/leagueLock.ts` (`SELECT ... FOR UPDATE` on the league row) and re-check `publishedAt` inside the transaction. These are:
+  - league setup edits (`editLocked`)
+  - blackout adds and removes
+  - generate and publish
+  - reschedule proposals (cancel, close venue, approve, reject)
+
+  Score writes lock the game row (`FOR UPDATE`). RSVP writes take a shared lock on it (`FOR SHARE`), so cancels and score confirmations wait for them.
+
+- Long searches (generate, reschedule) run before the lock. They then re-lock, compare an input fingerprint and return `STALE_INPUT` if anything changed.
+- Audit log lines are `{ event, leagueId or teamId, ..., userId, at }`, with IDs only, never emails or names. They come from `scoreService` (reported, confirmed, disputed, resolved), `scheduleService`, `blackoutService` and `rescheduleService`. The last three also log refused attempts as `*.denied`, leaving out `userId` when the caller is signed out. League setup and RSVPs are not logged.
 - Integration tests use `tests/integration/helpers/testDb.ts`. Each file creates its own rows with a random suffix and deletes them in `afterAll`, so files can run in parallel. Without `DATABASE_URL_TEST` they skip locally and fail in CI.
+- Inside the Claude Code sandbox, the npm scripts can't read `.env.local`, which is denied, so `DATABASE_URL_TEST` is unset.
+  - Agents run the integration tests against Prisma's local Postgres: `npx prisma dev --name <x>`, then `DATABASE_URL_TEST=<its url> npm run db:migrate:test` and `DATABASE_URL_TEST=... npx vitest run --no-file-parallelism`. The local server fails on parallel files and true concurrency tests with "unnamed prepared statement does not exist".
+  - A human runs the suite against Neon with `! npm run test`.
+  - CI runs it against a Postgres container.
 
 ## Auth
 
@@ -106,16 +140,29 @@ CI (`.github/workflows/`): `ci.yml` runs lint + `format:check`, typecheck, test 
 src/proxy.ts     clerkMiddleware: public vs signed-in routes
 src/app/         routes, pages, server actions. Thin: auth check, validate, call a service.
 src/server/      services and Prisma access. Only layer that touches the DB.
-src/server/db.ts     the single PrismaClient
+src/server/db.ts     the single PrismaClient (created on first use, so `next build` works without DATABASE_URL)
+src/server/*Service.ts  testable services built with createXService({ auth, db, log, now }); the
+                     matching file without "Service" (leagues.ts, scores.ts, ...) wires Clerk and db
+src/server/leagueLock.ts  shared league row lock
+src/server/publicReadService.ts  the only reads for public pages: published, non-personal fields
 src/server/auth.ts   requireUser(), requireRole(leagueId, role), requireCaptainOf(teamId)
 src/generated/prisma/  generated Prisma client (git-ignored)
 src/lib/auth/        pure role and captaincy rules
 src/lib/league/      league input schema and validation
-src/lib/scheduler/   pure scheduling and rescheduling logic
-src/lib/standings/   pure standings, tiebreakers, seeding
+src/lib/scheduler/   roundRobin, assignSlots, validateSchedule, reschedule (pure, seeded, step-capped)
+src/lib/scores/      score report rules
+src/lib/rsvp/        RSVP rules and turnout
+src/lib/standings/   pure standings, tiebreakers, seeding (#12, not merged yet)
+src/app/leagues/     /leagues/new, /leagues/[id]/manage (coordinator), /leagues/[id]/schedule (public)
+src/app/teams/       /teams/[teamId] (team captain and players; captain-only sections gated)
+src/app/_actions/    server actions for schedule, reschedule, scores, rsvp
 src/components/  UI components
 tests/integration/   service tests against a test database
-tests/e2e/       Playwright specs
+tests/e2e/       Playwright specs: coordinator flow, score flow, smoke. global.setup.ts creates
+                 +clerk_test users in the Clerk dev instance (sk_test_ keys only); data with no UI
+                 (captain memberships) is seeded via `prisma db execute`, never the generated client
+                 (Playwright loads .ts as CJS and the client uses import.meta). Seeding runs only in
+                 CI or with E2E_ALLOW_DEV_DB=1.
 docs/            PRD, ADRs, testing, plans
 ```
 
