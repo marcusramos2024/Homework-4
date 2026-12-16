@@ -11,6 +11,8 @@ Intramural league scheduling for university rec programs:
 
 **Live:** https://homework-4-zeta.vercel.app
 
+**Demo video:** [Release page](https://github.com/marcusramos2024/Homework-4/releases/tag/demo-video) · [Direct MP4](https://github.com/marcusramos2024/Homework-4/releases/download/demo-video/fixture-demo.mp4) (5:45, captions burned in)
+
 Built by Marcus Ramos and Theodore Pei for CS 6983 Project 3. Requirements are in [docs/PRD.md](docs/PRD.md), decisions in [docs/architecture.md](docs/architecture.md), and the testing strategy in [docs/testing.md](docs/testing.md).
 
 ## Architecture
