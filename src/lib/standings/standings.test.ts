@@ -144,3 +144,32 @@ describe("computeStandings input errors", () => {
     expect(computeStandings(teams, [game("g1", "a", "b", 0, 0)]).ok).toBe(true);
   });
 });
+
+describe("computeStandings head-to-head", () => {
+  const four: Team[] = [...teams, { id: "d", name: "Ducks" }];
+
+  it("breaks a two-team tie on wins by head-to-head, ahead of point differential", () => {
+    // a and b both have 1 win; a has the better point diff, but b beat a.
+    const table = rows(four, [
+      game("g1", "b", "a", 1, 0),
+      game("g2", "a", "c", 10, 0),
+      game("g3", "b", "d", 0, 0),
+      game("g4", "d", "c", 0, 0),
+    ]);
+
+    expect(row(table, "a").pointDiff).toBeGreaterThan(row(table, "b").pointDiff);
+    expect(table.slice(0, 2).map((r) => r.teamId)).toEqual(["b", "a"]);
+  });
+
+  it("counts every head-to-head game when two teams met more than once", () => {
+    // a and b both have 2 wins; b won 2 of their 3 meetings.
+    const table = rows(teams, [
+      game("g1", "a", "b", 5, 0),
+      game("g2", "b", "a", 1, 0),
+      game("g3", "b", "a", 1, 0),
+      game("g4", "a", "c", 9, 0),
+    ]);
+
+    expect(table.slice(0, 2).map((r) => r.teamId)).toEqual(["b", "a"]);
+  });
+});
