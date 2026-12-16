@@ -55,11 +55,8 @@ export async function TeamMembers({ leagueId, teams }: Props) {
                     <ActionForm
                       action={removeMemberAction.bind(null, member.id)}
                       submitLabel="Remove"
-                    >
-                      <span className="sr-only">
-                        {member.email ?? "this member"} from {team.name}
-                      </span>
-                    </ActionForm>
+                      submitAriaLabel={`Remove ${member.email ?? "this member"} from ${team.name}`}
+                    />
                   </li>
                 ))}
               </ul>

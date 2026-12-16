@@ -84,7 +84,7 @@ CI (`.github/workflows/`): `ci.yml` runs lint + `format:check`, typecheck, test 
   - a game's two teams differ and are in the game's division (`scheduleService`)
   - a captain or player membership has a team, and a person holds at most one of them per league (`memberService`)
 - Never grant anything from the stored `User.email` alone: it's copied once, isn't unique and can be out of date. `memberService` uses it to find candidates, then asks Clerk (`currentEmail`) which one holds that verified email now. Prisma's `mode: "insensitive"` is `ILIKE`, so `_` and `%` in the value are wildcards; compare exactly afterwards.
-- A `User` row is created by the first `requireUser()` call, not by signing in. Sign-in falls back to `/dashboard`, which makes that call, unless Clerk was given another redirect.
+- A `User` row is created by the first `requireUser()` call, not by signing in. The header's sign-in button always lands on `/dashboard`, which makes that call.
 - Writes that must not race publish or each other take `lockLeague(tx, leagueId)` from `src/server/leagueLock.ts` (`SELECT ... FOR UPDATE` on the league row) and re-check `publishedAt` inside the transaction. These are:
   - league setup edits (`editLocked`)
   - blackout adds and removes
@@ -96,7 +96,7 @@ CI (`.github/workflows/`): `ci.yml` runs lint + `format:check`, typecheck, test 
   Score writes lock the game row (`FOR UPDATE`). RSVP writes take a shared lock on it (`FOR SHARE`), so cancels and score confirmations wait for them.
 
 - Long searches (generate, reschedule) run before the lock. They then re-lock, compare an input fingerprint and return `STALE_INPUT` if anything changed.
-- Audit log lines are `{ event, leagueId or teamId, ..., userId, at }`, with IDs only, never emails or names. They come from `scoreService` (reported, confirmed, disputed, resolved), `scheduleService`, `blackoutService`, `rescheduleService` and `memberService` (added, removed). The last four also log refused attempts as `*.denied`, leaving out `userId` when the caller is signed out. League setup and RSVPs are not logged.
+- Audit log lines are `{ event, leagueId or teamId, ..., userId, at }`, with IDs only, never emails or names. They come from `scoreService` (reported, confirmed, disputed, resolved), `scheduleService`, `blackoutService`, `rescheduleService` and `memberService` (added, removed, not_added). The last four also log refused attempts as `*.denied`, leaving out `userId` when the caller is signed out. League setup and RSVPs are not logged.
 - Integration tests use `tests/integration/helpers/testDb.ts`. Each file creates its own rows with a random suffix and deletes them in `afterAll`, so files can run in parallel. Without `DATABASE_URL_TEST` they skip locally and fail in CI.
 - Inside the Claude Code sandbox, the npm scripts can't read `.env.local`, which is denied, so `DATABASE_URL_TEST` is unset.
   - Agents run the integration tests against Prisma's local Postgres: `npx prisma dev --name <x>`, then `DATABASE_URL_TEST=<its url> npm run db:migrate:test` and `DATABASE_URL_TEST=... npx vitest run --no-file-parallelism`. The local server fails on parallel files and true concurrency tests with "unnamed prepared statement does not exist".
