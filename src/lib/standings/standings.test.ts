@@ -173,3 +173,64 @@ describe("computeStandings head-to-head", () => {
     expect(table.slice(0, 2).map((r) => r.teamId)).toEqual(["b", "a"]);
   });
 });
+
+describe("computeStandings mini-league and fallbacks", () => {
+  function order(teamList: Team[], games: ConfirmedGame[]): string[] {
+    return rows(teamList, games).map((r) => r.teamId);
+  }
+
+  it("uses the mini-league of only the tied teams when three teams are level on wins", () => {
+    // a, b and c have 2 wins each. Among themselves a won twice, b once, c never,
+    // even though c has the best point diff thanks to big wins over d.
+    const four: Team[] = [{ id: "d", name: "Ducks" }, ...teams].reverse();
+    expect(
+      order(four, [
+        game("g1", "a", "b", 1, 0),
+        game("g2", "a", "c", 1, 0),
+        game("g3", "b", "c", 1, 0),
+        game("g4", "b", "d", 1, 0),
+        game("g5", "c", "d", 20, 0),
+        game("g6", "c", "d", 20, 0),
+      ]),
+    ).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("falls back to overall point diff when the mini-league is level", () => {
+    // a beat b, b beat c, c beat a: one mini-league win each. c has the best point diff.
+    expect(
+      order(teams, [
+        game("g1", "a", "b", 1, 0),
+        game("g2", "b", "c", 1, 0),
+        game("g3", "c", "a", 5, 0),
+      ]),
+    ).toEqual(["c", "b", "a"]);
+  });
+
+  it("falls back to point diff for tied teams that never met", () => {
+    expect(order(teams, [game("g1", "a", "c", 1, 0), game("g2", "b", "c", 4, 0)])).toEqual([
+      "b",
+      "a",
+      "c",
+    ]);
+  });
+
+  it("falls back to points for when point diff is also level", () => {
+    // a and b: 1 win, diff +1 each, never met; b scored more.
+    expect(order(teams, [game("g1", "a", "c", 1, 0), game("g2", "b", "c", 3, 2)])).toEqual([
+      "b",
+      "a",
+      "c",
+    ]);
+  });
+
+  it("falls back to team name A-Z when everything else is level", () => {
+    const reversed = [...teams].reverse();
+    expect(order(reversed, [])).toEqual(["a", "b", "c"]);
+    expect(order(reversed, [game("g1", "c", "b", 0, 0)])).toEqual(["a", "b", "c"]);
+  });
+
+  it("drops a team from a tied group into its own rank, never sharing ranks", () => {
+    const table = rows(teams, [game("g1", "a", "b", 0, 0)]);
+    expect(table.map((r) => r.rank)).toEqual([1, 2, 3]);
+  });
+});
