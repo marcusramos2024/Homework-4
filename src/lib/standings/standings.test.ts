@@ -100,3 +100,47 @@ describe("computeStandings table", () => {
     expect(rows([], [])).toEqual([]);
   });
 });
+
+describe("computeStandings input errors", () => {
+  it("rejects a game that references a team not in the list", () => {
+    expect(computeStandings(teams, [game("g1", "a", "zz", 1, 0)])).toEqual({
+      ok: false,
+      error: { code: "UNKNOWN_TEAM", gameId: "g1", teamId: "zz" },
+    });
+    expect(computeStandings(teams, [game("g2", "yy", "a", 1, 0)])).toEqual({
+      ok: false,
+      error: { code: "UNKNOWN_TEAM", gameId: "g2", teamId: "yy" },
+    });
+  });
+
+  it.each([
+    ["negative", -1, 0],
+    ["non-integer", 1.5, 0],
+    ["NaN", Number.NaN, 0],
+    ["non-finite", Number.POSITIVE_INFINITY, 0],
+    ["negative away", 0, -2],
+  ])("rejects a %s score", (_label, homeScore, awayScore) => {
+    expect(computeStandings(teams, [game("g1", "a", "b", homeScore, awayScore)])).toEqual({
+      ok: false,
+      error: { code: "INVALID_SCORE", gameId: "g1" },
+    });
+  });
+
+  it("rejects a team playing itself", () => {
+    expect(computeStandings(teams, [game("g1", "a", "a", 1, 0)])).toEqual({
+      ok: false,
+      error: { code: "SELF_GAME", gameId: "g1", teamId: "a" },
+    });
+  });
+
+  it("rejects duplicate team ids", () => {
+    expect(computeStandings([...teams, { id: "b", name: "Bees" }], [])).toEqual({
+      ok: false,
+      error: { code: "DUPLICATE_TEAM_ID", teamId: "b" },
+    });
+  });
+
+  it("accepts a 0-0 game", () => {
+    expect(computeStandings(teams, [game("g1", "a", "b", 0, 0)]).ok).toBe(true);
+  });
+});
