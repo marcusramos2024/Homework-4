@@ -18,6 +18,8 @@ describe.skipIf(!hasTestDb)("team members (#37) against the database", () => {
   let signedInAs: string | null = null;
   const logs: MemberLogEntry[] = [];
   const users: Record<string, string> = {};
+  /** What Clerk says now, where it differs from the email stored on the User row. */
+  const clerkSays = new Map<string, string | null>();
 
   const identity: Identity = {
     currentClerkUserId: async () => signedInAs,
@@ -28,6 +30,12 @@ describe.skipIf(!hasTestDb)("team members (#37) against the database", () => {
     return createMemberService({
       db,
       auth: createAuth({ identity, store: prismaAuthStore(db) }),
+      currentEmail: async (clerkId) => {
+        const override = clerkSays.get(clerkId);
+        if (override !== undefined) return override;
+        const row = await db.user.findUniqueOrThrow({ where: { clerkId } });
+        return row.email;
+      },
       now: () => NOW,
       log: (entry) => logs.push(entry),
     });
@@ -93,6 +101,7 @@ describe.skipIf(!hasTestDb)("team members (#37) against the database", () => {
 
   beforeEach(async () => {
     logs.length = 0;
+    clerkSays.clear();
     // "newbie" is the person each test adds; start every test with them on no team.
     await db.membership.deleteMany({ where: { userId: users.newbie } });
   });
@@ -186,6 +195,42 @@ describe.skipIf(!hasTestDb)("team members (#37) against the database", () => {
     expect(
       await as("coord").addMember(main.teams[0], { email: email("twin"), role: "PLAYER" }),
     ).toEqual({ ok: false, error: { code: "EMAIL_AMBIGUOUS" } });
+  });
+
+  it.each([
+    ["is no longer verified or was deleted", null],
+    ["was changed to another address", "someone-else@example.edu"],
+  ])("refuses a stored email that %s in Clerk", async (_, current) => {
+    clerkSays.set(clerk("newbie"), current);
+    expect(
+      await as("coord").addMember(main.teams[0], { email: email("newbie"), role: "CAPTAIN" }),
+    ).toEqual({ ok: false, error: { code: "NO_SUCH_USER" } });
+    expect(await newbieRows()).toEqual([]);
+  });
+
+  it("picks the account that still holds a shared email", async () => {
+    await db.user.create({ data: { clerkId: clerk("ghost"), email: email("newbie") } });
+    clerkSays.set(clerk("ghost"), null);
+    const result = await as("coord").addMember(main.teams[0], {
+      email: email("newbie"),
+      role: "PLAYER",
+    });
+    expect(result.ok).toBe(true);
+    expect(await newbieRows()).toHaveLength(1);
+  });
+
+  it("logs a failed lookup by the coordinator, without the email", async () => {
+    await as("coord").addMember(main.teams[0], { email: email("nobody"), role: "PLAYER" });
+    expect(logs).toEqual([
+      {
+        event: "member.not_added",
+        reason: "NO_SUCH_USER",
+        leagueId: main.id,
+        teamId: main.teams[0],
+        userId: users.coord,
+        at: NOW.toISOString(),
+      },
+    ]);
   });
 
   it("never grants COORDINATOR", async () => {
