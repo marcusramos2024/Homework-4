@@ -13,6 +13,8 @@ export type PublicGame = {
   homeTeam: string;
   awayTeam: string;
   status: "SCHEDULED" | "CANCELLED" | "COMPLETED";
+  /** Final score, set only once a confirmed or coordinator-resolved score completes the game. */
+  score: { home: number; away: number } | null;
 };
 
 export type PublicSchedule = {
@@ -50,6 +52,8 @@ export function createPublicRead(db: PrismaClient): PublicRead {
               id: true,
               round: true,
               status: true,
+              homeScore: true,
+              awayScore: true,
               division: { select: { name: true } },
               homeTeam: { select: { name: true } },
               awayTeam: { select: { name: true } },
@@ -71,6 +75,10 @@ export function createPublicRead(db: PrismaClient): PublicRead {
         homeTeam: game.homeTeam.name,
         awayTeam: game.awayTeam.name,
         status: game.status,
+        score:
+          game.status === "COMPLETED" && game.homeScore !== null && game.awayScore !== null
+            ? { home: game.homeScore, away: game.awayScore }
+            : null,
       }));
       games.sort(
         (a, b) =>
