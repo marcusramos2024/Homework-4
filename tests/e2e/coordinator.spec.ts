@@ -1,11 +1,18 @@
 import { expect, test } from "@playwright/test";
 import { isoDay, publicPage, signedInPage } from "./helpers/session";
+import { lit, runSql } from "./helpers/sql";
 import { E2E_USERS, canRunSignedInFlows } from "./helpers/users";
 
 // docs/testing.md E2E flow 1 (#16): a coordinator creates a league, generates a schedule
 // and publishes it, and the public schedule shows it.
 test.describe("coordinator flow", () => {
   test.skip(!canRunSignedInFlows(), "needs Clerk keys and a database");
+
+  let leagueId = "";
+  test.afterAll(() => {
+    // Cascades to everything the flow created, so local runs leave nothing behind.
+    if (leagueId) runSql(`DELETE FROM "League" WHERE id = ${lit(leagueId)};`);
+  });
 
   test("creates a league, generates and publishes a schedule, and the public sees it", async ({
     browser,
@@ -20,7 +27,7 @@ test.describe("coordinator flow", () => {
     await page.getByLabel("Season ends").fill(isoDay(60));
     await page.getByRole("button", { name: "Create league" }).click();
     await page.waitForURL(/\/leagues\/[^/]+\/manage$/);
-    const leagueId = new URL(page.url()).pathname.split("/")[2];
+    leagueId = new URL(page.url()).pathname.split("/")[2];
 
     for (const team of ["Hawks", "Owls"]) {
       await page.getByLabel("New team").fill(team);

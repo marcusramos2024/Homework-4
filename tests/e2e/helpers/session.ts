@@ -17,7 +17,7 @@ export async function publicPage(browser: Browser): Promise<Page> {
   return context.newPage();
 }
 
-/** A local calendar date `days` from today, as YYYY-MM-DD. */
+/** The UTC calendar date `days` from today, as YYYY-MM-DD. */
 export function isoDay(days: number): string {
   const date = new Date();
   date.setUTCDate(date.getUTCDate() + days);
