@@ -1,5 +1,7 @@
 import { z } from "zod";
 import type { PrismaClient } from "@/generated/prisma/client";
+import { seedBracket, type BracketMatch } from "@/lib/standings/bracket";
+import { computeStandings, type StandingRow } from "@/lib/standings/standings";
 
 /** One published game, with nothing personal: team, division and venue names only. */
 export type PublicGame = {
@@ -23,9 +25,27 @@ export type PublicSchedule = {
   games: PublicGame[];
 };
 
+export type PublicDivisionStandings = {
+  division: string;
+  rows: StandingRow[];
+  /** First-round playoff matches, or null if the division has fewer teams than the playoff size. */
+  bracket: BracketMatch[] | null;
+};
+
+export type PublicStandings = {
+  league: { name: string; sport: string };
+  playoffTeams: number;
+  divisions: PublicDivisionStandings[];
+};
+
 export type PublicRead = {
   /** The league's published games, or null if there is no such league or it is unpublished. */
   getPublishedSchedule(leagueId: unknown): Promise<PublicSchedule | null>;
+  /**
+   * Standings and playoff seeding per division from confirmed scores of published games,
+   * or null if there is no such league or it is unpublished.
+   */
+  getPublishedStandings(leagueId: unknown): Promise<PublicStandings | null>;
 };
 
 const leagueIdSchema = z.string().trim().min(1).max(64);
@@ -87,6 +107,62 @@ export function createPublicRead(db: PrismaClient): PublicRead {
           (a.venue ?? "").localeCompare(b.venue ?? ""),
       );
       return { league: { name: league.name, sport: league.sport }, published: true, games };
+    },
+
+    async getPublishedStandings(input) {
+      const leagueId = leagueIdSchema.safeParse(input);
+      if (!leagueId.success) return null;
+
+      const league = await db.league.findUnique({
+        where: { id: leagueId.data },
+        select: {
+          name: true,
+          sport: true,
+          publishedAt: true,
+          playoffTeams: true,
+          divisions: {
+            orderBy: { name: "asc" },
+            select: {
+              name: true,
+              teams: { select: { id: true, name: true } },
+              // homeScore and awayScore are only set from a confirmed or resolved report.
+              games: {
+                where: { published: true, homeScore: { not: null }, awayScore: { not: null } },
+                select: {
+                  id: true,
+                  homeTeamId: true,
+                  awayTeamId: true,
+                  homeScore: true,
+                  awayScore: true,
+                },
+              },
+            },
+          },
+        },
+      });
+      if (!league || league.publishedAt === null) return null;
+
+      const divisions = league.divisions.map((division): PublicDivisionStandings => {
+        const games = division.games.flatMap((game) =>
+          game.homeScore === null || game.awayScore === null
+            ? []
+            : [{ ...game, homeScore: game.homeScore, awayScore: game.awayScore }],
+        );
+        const standings = computeStandings(division.teams, games);
+        // The schema keeps games inside their division and scores validated, so this is a bug.
+        if (!standings.ok) throw new Error(`standings failed: ${standings.error.code}`);
+        const bracket = seedBracket(standings.value, league.playoffTeams);
+        return {
+          division: division.name,
+          rows: standings.value,
+          bracket: bracket.ok ? bracket.value : null,
+        };
+      });
+      return {
+        league: { name: league.name, sport: league.sport },
+        playoffTeams: league.playoffTeams,
+        divisions,
+      };
     },
   };
 }
