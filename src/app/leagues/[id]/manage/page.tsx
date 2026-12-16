@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { Disputes } from "@/components/Disputes";
 import { Reschedules } from "@/components/Reschedules";
 import { ScheduleActions } from "@/components/ScheduleActions";
+import { TeamMembers } from "@/components/TeamMembers";
 import { leagues } from "@/server/leagues";
 import { DivisionsSection, LeagueDetailsSection, VenuesSection } from "./sections";
 
@@ -46,12 +47,14 @@ async function ManageLeague({ params }: { params: Promise<{ id: string }> }) {
           className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
         >
           The schedule is published, so the league&apos;s details, divisions, teams, venues and time
-          slots are locked. Changing them now would break the published games.
+          slots are locked. Changing them now would break the published games. Rosters can still
+          change.
         </p>
       )}
 
       <LeagueDetailsSection league={league} />
       <DivisionsSection league={league} />
+      <TeamMembers leagueId={league.id} teams={league.divisions.flatMap((d) => d.teams)} />
       <VenuesSection league={league} />
 
       <section aria-labelledby="schedule-heading" className="flex flex-col gap-3">
