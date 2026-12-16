@@ -1,6 +1,8 @@
 node_modules
 .next
 coverage
+reports/mutation
+.stryker-tmp
 playwright-report
 test-results
 package-lock.json

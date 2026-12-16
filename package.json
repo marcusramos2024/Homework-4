@@ -13,6 +13,7 @@
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage --passWithNoTests",
+    "test:mutation": "stryker run",
     "test:e2e": "playwright test",
     "prepare": "git config core.hooksPath .githooks || true",
     "postinstall": "prisma generate",
@@ -33,6 +34,8 @@
   "devDependencies": {
     "@clerk/testing": "^2.3.20",
     "@playwright/test": "^1.65.1",
+    "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/vitest-runner": "^10.1.1",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^22.20.5",
     "@types/react": "^19",
