@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { createPublicRead, type PublicSchedule } from "./publicReadService";
+import { createPublicRead, type PublicSchedule, type PublicStandings } from "./publicReadService";
 
 const publicRead = createPublicRead(db);
 
@@ -8,4 +8,14 @@ export async function getPublishedSchedule(leagueId: unknown): Promise<PublicSch
   return publicRead.getPublishedSchedule(leagueId);
 }
 
-export type { PublicGame, PublicSchedule } from "./publicReadService";
+/** Public standings and playoff seeding per division. Only published leagues and confirmed scores. */
+export async function getPublishedStandings(leagueId: unknown): Promise<PublicStandings | null> {
+  return publicRead.getPublishedStandings(leagueId);
+}
+
+export type {
+  PublicDivisionStandings,
+  PublicGame,
+  PublicSchedule,
+  PublicStandings,
+} from "./publicReadService";
