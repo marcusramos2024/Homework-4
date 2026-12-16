@@ -6,16 +6,18 @@
 
 Goal: by the end of Dec 14, a signed-in coordinator can set up a league, captains can submit blackout dates, and the coordinator can generate and publish a fair schedule; standings logic done and tested; all behind CI with server-side role checks.
 
-| Issue  | What                                             | Result                                                  |
-| ------ | ------------------------------------------------ | ------------------------------------------------------- |
-| #6, #7 | Claude Code tooling, CI pipeline                 | Merged Dec 14 (PR #17, #18)                             |
-| #8     | Prisma schema, Neon, Clerk with per-league roles | Merged Dec 14 (PR #19), plus a deploy fix (#20, PR #21) |
-| #9     | US-1 league setup                                | Merged late Dec 14 (PR #22, 1 review round)             |
-| #11    | US-3 generate and publish                        | Merged late Dec 14 (PR #23, 2 review rounds)            |
-| #10    | US-2 blackout dates                              | Slipped: merged early Dec 15 (PR #25)                   |
-| #12    | US-7 standings and seeding                       | Not done: still open, no commits on `main`              |
+| Issue  | What                                                      | Result (merge times in EST)                             |
+| ------ | --------------------------------------------------------- | ------------------------------------------------------- |
+| #6, #7 | Claude Code tooling, CI pipeline                          | Merged Dec 13 evening (PR #17, #18)                     |
+| #8     | Prisma schema, Neon, Clerk with per-league roles          | Merged Dec 13 (PR #19), plus a deploy fix (#20, PR #21) |
+| #9     | US-1 league setup                                         | Merged Dec 14, 20:46 (PR #22, 1 review round)           |
+| #11    | US-3 generate and publish                                 | Merged Dec 14, 22:01 (PR #23, 2 review rounds)          |
+| #10    | US-2 blackout dates                                       | Merged Dec 14, 22:28 (PR #25)                           |
+| #14    | US-5 score reporting (planned for sprint 2, pulled in)    | Merged Dec 14, 22:27 (PR #26)                           |
+| #24    | fix: setup edits allowed after publish, plus #23 cleanups | Merged Dec 14, 22:37 (PR #27)                           |
+| #12    | US-7 standings and seeding                                | Not done: still open, no commits on `main`              |
 
-Mostly met: the coordinator path (set up, generate, publish) worked end to end on Dec 14. Blackouts slipped by a few hours. Standings did not land.
+Met except for standings: US-1, US-2 and US-3 merged on Dec 14, and US-5 and the #24 fix were pulled in from sprint 2. Almost everything merged in the last two hours of the sprint, and standings did not land.
 
 ## What went well
 
@@ -36,7 +38,7 @@ Mostly met: the coordinator path (set up, generate, publish) worked end to end o
 - **Some services were written before their integration tests.** The pure rules were strict red/green, but in several PRs the service commit came one commit before its integration tests (flagged in the reviews of #25 and #26). In #23, two red tests were changed before their green commit. One was loosened, and the first PR description wrongly called it tightened.
 - **Parallel branches duplicated code.** `lockLeague` existed in three places and the lazy-import workaround in two, and a later cleanup PR (#27) had to merge them. The `db.ts` build fix was found separately by both branches.
 - **Merge dependencies left UI unmounted.** `ScheduleActions` and later `TeamScores` were built as components to be mounted after the other branch merged. Each needed a follow-up commit.
-- **A real bug got through to `main`.** League setup edits were still allowed after publishing (#24), because #22's review came before #23 added publishing. It was fixed in Sprint 2 (PR #27).
+- **A real bug got through to `main`.** League setup edits were still allowed after publishing (#24), because #22's review came before #23 added publishing. It was fixed 36 minutes later in PR #27, still in sprint 1.
 - **Nothing was tried in a browser** until the E2E flows in Sprint 2. Clerk keys aren't available to the agents.
 
 ## What we'll change
