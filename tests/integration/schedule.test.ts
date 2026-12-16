@@ -369,6 +369,7 @@ describe.skipIf(!hasTestDb)("schedule generation and publishing against the data
             "homeTeam",
             "id",
             "round",
+            "score",
             "start",
             "status",
             "venue",
@@ -379,6 +380,25 @@ describe.skipIf(!hasTestDb)("schedule generation and publishing against the data
       expect(json).not.toContain("@example.edu");
       expect(json).not.toContain("clerk_");
       for (const userId of userIds.values()) expect(json).not.toContain(userId);
+    });
+
+    it("shows a final score only once the game is completed", async () => {
+      const [first] = await db.game.findMany({
+        where: { leagueId: ids.leagueA, published: true },
+        orderBy: { id: "asc" },
+        take: 1,
+      });
+      await db.game.update({
+        where: { id: first.id },
+        data: { status: "COMPLETED", homeScore: 3, awayScore: 1 },
+      });
+
+      const schedule = await publicRead().getPublishedSchedule(ids.leagueA);
+      const games = schedule?.games ?? [];
+      expect(games.find((game) => game.id === first.id)?.score).toEqual({ home: 3, away: 1 });
+      for (const game of games.filter((game) => game.id !== first.id)) {
+        expect(game.score).toBeNull();
+      }
     });
 
     it("still hides another league's unpublished schedule", async () => {

@@ -78,10 +78,29 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      # throwaway database for the e2e flows; never a Neon branch
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: fixture_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fixture -d fixture_e2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
-      # clerk dev instance keys; the build prerenders pages inside ClerkProvider, which needs the publishable key
+      # clerk dev instance keys; the build prerenders pages inside ClerkProvider, which needs the publishable key.
+      # the secret key also lets @clerk/testing create the e2e test users and sign them in.
       NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
       CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+      # local container credentials, not a secret
+      DATABASE_URL: postgresql://fixture:fixture@localhost:5432/fixture_e2e
+      DATABASE_URL_UNPOOLED: postgresql://fixture:fixture@localhost:5432/fixture_e2e
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -90,6 +109,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+      - run: npx prisma migrate deploy
       - run: npm run build
       # playwright.config.ts starts `npm run start` when CI is set
       - run: npm run test:e2e

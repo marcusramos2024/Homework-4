@@ -72,6 +72,14 @@ function GamesByDate({ games }: { games: PublicGame[] }) {
                   {game.status === "CANCELLED" && (
                     <span className="ml-2 text-xs font-normal text-red-600">Cancelled</span>
                   )}
+                  {game.score && (
+                    <span
+                      className="ml-2 font-semibold tabular-nums"
+                      aria-label={`Final score ${game.score.home} to ${game.score.away}`}
+                    >
+                      Final {game.score.home}–{game.score.away}
+                    </span>
+                  )}
                 </span>
                 <span className="text-sm text-zinc-600 dark:text-zinc-400">
                   {[game.start, game.venue, game.division, `Round ${game.round}`]
