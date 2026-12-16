@@ -38,13 +38,14 @@ flowchart LR
 | Story                      | Where                                                                              |
 | -------------------------- | ---------------------------------------------------------------------------------- |
 | US-1 league setup          | `/leagues/new`, `/leagues/[id]/manage` (coordinator only)                          |
+| Rosters                    | Manage page: add or remove captains and players by email                           |
 | US-2 blackout dates        | `/teams/[teamId]` (captain section), locked once published                         |
 | US-3 generate and publish  | Manage page: **Generate** / **Publish**                                            |
 | US-4 cancel and reschedule | Manage page: cancel a game or close a venue for a day; approve or reject proposals |
 | US-5 score reporting       | `/teams/[teamId]`: report, confirm or dispute; disputes on the manage page         |
 | US-6 schedule and RSVP     | `/teams/[teamId]`: upcoming games, RSVP, captain turnout warning                   |
 | Public                     | `/leagues/[id]/schedule`: published games and final scores                         |
-| US-7 standings             | Not built yet (#12)                                                                |
+| US-7 standings             | `/leagues/[id]/standings`: standings and playoff bracket                           |
 
 ## Quick start
 
