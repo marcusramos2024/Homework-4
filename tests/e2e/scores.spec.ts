@@ -65,7 +65,7 @@ test.describe("score flow", () => {
     runSql(`DELETE FROM "League" WHERE id = ${lit(ids.league)};`);
   });
 
-  test("one captain reports, the other confirms, and the public schedule shows the score", async ({
+  test("one captain reports, the other confirms, and the public schedule and standings update", async ({
     browser,
   }) => {
     const reporter = await signedInPage(browser, "homeCaptain");
@@ -85,10 +85,31 @@ test.describe("score flow", () => {
     await expect(visitor.getByText("Final 3–1")).toBeVisible();
 
     // Public pages never show captains, rosters or emails.
-    const html = await visitor.content();
+    const scheduleHtml = await visitor.content();
     for (const user of [E2E_USERS.homeCaptain, E2E_USERS.awayCaptain]) {
-      expect(html).not.toContain(user.email);
-      expect(html).not.toContain(user.firstName);
+      expect(scheduleHtml).not.toContain(user.email);
+      expect(scheduleHtml).not.toContain(user.firstName);
+    }
+
+    await visitor.getByRole("link", { name: "Standings" }).click();
+    await expect(visitor).toHaveURL(new RegExp(`/leagues/${ids.league}/standings$`));
+
+    const rows = visitor.locator("tbody tr");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText(names.home);
+    await expect(rows.nth(0)).toContainText("1-0-0");
+    await expect(rows.nth(0)).toContainText("+2");
+    await expect(rows.nth(1)).toContainText(names.away);
+    await expect(rows.nth(1)).toContainText("0-1-0");
+    await expect(rows.nth(1)).toContainText("-2");
+    await expect(
+      visitor.getByText("Not enough teams in this division for a 4-team bracket."),
+    ).toBeVisible();
+
+    const standingsHtml = await visitor.content();
+    for (const user of [E2E_USERS.homeCaptain, E2E_USERS.awayCaptain]) {
+      expect(standingsHtml).not.toContain(user.email);
+      expect(standingsHtml).not.toContain(user.firstName);
     }
   });
 });
