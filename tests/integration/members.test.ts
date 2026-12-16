@@ -104,6 +104,7 @@ describe.skipIf(!hasTestDb)("team members (#37) against the database", () => {
     clerkSays.clear();
     // "newbie" is the person each test adds; start every test with them on no team.
     await db.membership.deleteMany({ where: { userId: users.newbie } });
+    await db.user.deleteMany({ where: { clerkId: clerk("ghost") } });
   });
 
   afterAll(async () => {
