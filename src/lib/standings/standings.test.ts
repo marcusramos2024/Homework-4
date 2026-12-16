@@ -71,7 +71,7 @@ describe("computeStandings table", () => {
     expect(row(table, "c")).toEqual({
       teamId: "c",
       teamName: "Comets",
-      rank: 3,
+      rank: 2,
       played: 0,
       wins: 0,
       losses: 0,

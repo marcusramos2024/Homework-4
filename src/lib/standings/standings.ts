@@ -73,17 +73,30 @@ function checkGame(game: ConfirmedGame, tallies: Map<string, Tally>): StandingsE
   return null;
 }
 
-/** Games `teamId` won against `opponentId`. */
-function headToHeadWins(games: ConfirmedGame[], teamId: string, opponentId: string): number {
-  return games.filter(
-    (game) =>
-      (game.homeTeamId === teamId &&
-        game.awayTeamId === opponentId &&
-        game.homeScore > game.awayScore) ||
-      (game.awayTeamId === teamId &&
-        game.homeTeamId === opponentId &&
-        game.awayScore > game.homeScore),
-  ).length;
+/** Wins of each team in `group`, counting only games between two teams of the group. */
+function miniLeagueWins(group: Tally[], games: ConfirmedGame[]): Map<string, number> {
+  const wins = new Map<string, number>(group.map((tally) => [tally.teamId, 0]));
+  for (const game of games) {
+    const home = wins.get(game.homeTeamId);
+    const away = wins.get(game.awayTeamId);
+    if (home === undefined || away === undefined) continue;
+    if (game.homeScore > game.awayScore) wins.set(game.homeTeamId, home + 1);
+    else if (game.awayScore > game.homeScore) wins.set(game.awayTeamId, away + 1);
+  }
+  return wins;
+}
+
+/** Orders teams level on wins: mini-league wins, point diff, points for, then name A-Z. */
+function orderTiedGroup(group: Tally[], games: ConfirmedGame[]): Tally[] {
+  const mini = miniLeagueWins(group, games);
+  return [...group].sort(
+    (a, b) =>
+      (mini.get(b.teamId) ?? 0) - (mini.get(a.teamId) ?? 0) ||
+      b.pointDiff - a.pointDiff ||
+      b.pointsFor - a.pointsFor ||
+      a.teamName.localeCompare(b.teamName, "en") ||
+      (a.teamId < b.teamId ? -1 : a.teamId > b.teamId ? 1 : 0),
+  );
 }
 
 /** Builds the standings table for one division from its teams and confirmed games. */
@@ -109,10 +122,12 @@ export function computeStandings(
     record(away, game.awayScore, game.homeScore);
   }
 
-  const ordered = [...tallies.values()].sort(
-    (a, b) =>
-      b.wins - a.wins ||
-      headToHeadWins(games, b.teamId, a.teamId) - headToHeadWins(games, a.teamId, b.teamId),
-  );
+  const byWins = new Map<number, Tally[]>();
+  for (const tally of tallies.values()) {
+    byWins.set(tally.wins, [...(byWins.get(tally.wins) ?? []), tally]);
+  }
+  const ordered = [...byWins.entries()]
+    .sort(([winsA], [winsB]) => winsB - winsA)
+    .flatMap(([, group]) => orderTiedGroup(group, games));
   return ok(ordered.map((tally, index) => ({ ...tally, rank: index + 1 })));
 }
