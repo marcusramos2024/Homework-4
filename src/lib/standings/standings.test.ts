@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+import type { Team } from "../league/types";
+import { computeStandings, type ConfirmedGame, type StandingRow } from "./standings";
+
+const teams: Team[] = [
+  { id: "a", name: "Aces" },
+  { id: "b", name: "Bears" },
+  { id: "c", name: "Comets" },
+];
+
+function game(
+  id: string,
+  home: string,
+  away: string,
+  homeScore: number,
+  awayScore: number,
+): ConfirmedGame {
+  return { id, homeTeamId: home, awayTeamId: away, homeScore, awayScore };
+}
+
+function rows(teamList: Team[], games: ConfirmedGame[]): StandingRow[] {
+  const result = computeStandings(teamList, games);
+  if (!result.ok) throw new Error(`expected standings, got ${result.error.code}`);
+  return result.value;
+}
+
+function row(all: StandingRow[], teamId: string): StandingRow {
+  const found = all.find((r) => r.teamId === teamId);
+  if (!found) throw new Error(`no row for ${teamId}`);
+  return found;
+}
+
+describe("computeStandings table", () => {
+  it("counts wins, losses, ties and points for each team", () => {
+    const table = rows(teams, [game("g1", "a", "b", 3, 1), game("g2", "b", "c", 2, 2)]);
+
+    expect(row(table, "a")).toMatchObject({
+      teamName: "Aces",
+      played: 1,
+      wins: 1,
+      losses: 0,
+      ties: 0,
+      pointsFor: 3,
+      pointsAgainst: 1,
+      pointDiff: 2,
+    });
+    expect(row(table, "b")).toMatchObject({
+      played: 2,
+      wins: 0,
+      losses: 1,
+      ties: 1,
+      pointsFor: 3,
+      pointsAgainst: 5,
+      pointDiff: -2,
+    });
+    expect(row(table, "c")).toMatchObject({
+      played: 1,
+      wins: 0,
+      losses: 0,
+      ties: 1,
+      pointsFor: 2,
+      pointsAgainst: 2,
+      pointDiff: 0,
+    });
+  });
+
+  it("lists teams with no games with zeros", () => {
+    const table = rows(teams, [game("g1", "a", "b", 1, 0)]);
+
+    expect(table).toHaveLength(3);
+    expect(row(table, "c")).toEqual({
+      teamId: "c",
+      teamName: "Comets",
+      rank: 3,
+      played: 0,
+      wins: 0,
+      losses: 0,
+      ties: 0,
+      pointsFor: 0,
+      pointsAgainst: 0,
+      pointDiff: 0,
+    });
+  });
+
+  it("ranks by wins, highest first, with ranks 1..n", () => {
+    const table = rows(teams, [
+      game("g1", "c", "a", 2, 0),
+      game("g2", "c", "b", 2, 0),
+      game("g3", "b", "a", 1, 0),
+    ]);
+
+    expect(table.map((r) => [r.teamId, r.rank])).toEqual([
+      ["c", 1],
+      ["b", 2],
+      ["a", 3],
+    ]);
+  });
+
+  it("returns an empty table for no teams", () => {
+    expect(rows([], [])).toEqual([]);
+  });
+});
