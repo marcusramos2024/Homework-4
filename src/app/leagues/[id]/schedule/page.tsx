@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { getPublishedSchedule, type PublicGame } from "@/server/publicRead";
@@ -24,7 +25,12 @@ async function Schedule({ params }: Pick<PageProps<"/leagues/[id]/schedule">, "p
     <>
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">{schedule.league.name}</h1>
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">{schedule.league.sport} schedule</p>
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          {schedule.league.sport} schedule ·{" "}
+          <Link href={`/leagues/${id}/standings`} className="underline underline-offset-2">
+            Standings
+          </Link>
+        </p>
       </header>
       {schedule.games.length === 0 ? (
         <p className="rounded-lg border border-black/10 px-4 py-6 text-center text-sm text-zinc-600 dark:border-white/15 dark:text-zinc-400">
