@@ -56,7 +56,7 @@ npm run db:migrate          # apply migrations to your Neon dev branch
 npm run dev                 # http://localhost:3000
 ```
 
-Tests: `npm run test` (unit + integration), `npm run test:coverage` (70% lines overall, 90% for `src/lib`), `npm run test:e2e` (Playwright). The signed-in E2E flows need Clerk dev keys, a database, and `E2E_ALLOW_DEV_DB=1` outside CI.
+Tests: `npm run test` (unit + integration), `npm run test:coverage` (70% lines overall, 90% for `src/lib`), `npm run test:e2e` (Playwright). The signed-in E2E flows need Clerk dev keys, a database, and `E2E_ALLOW_DEV_DB=1` outside CI. Use that flag only against your Neon dev branch, never a preview or production database: it seeds and deletes test rows.
 
 ## CI
 

@@ -88,12 +88,12 @@ CI (`.github/workflows/`): `ci.yml` runs lint + `format:check`, typecheck, test 
   - league setup edits (`editLocked`)
   - blackout adds and removes
   - generate and publish
-  - reschedule decisions
+  - reschedule proposals (cancel, close venue, approve, reject)
 
-  Score and RSVP writes lock the game row instead.
+  Score writes lock the game row (`FOR UPDATE`). RSVP writes take a shared lock on it (`FOR SHARE`), so cancels and score confirmations wait for them.
 
 - Long searches (generate, reschedule) run before the lock. They then re-lock, compare an input fingerprint and return `STALE_INPUT` if anything changed.
-- Audit log lines are `{ event, leagueId, ..., userId, at }`, with IDs only, never emails or names. They come from `scoreService` (reported, confirmed, disputed, resolved), `scheduleService`, `blackoutService` and `rescheduleService`. The last three also log refused attempts as `*.denied`. League setup and RSVPs are not logged.
+- Audit log lines are `{ event, leagueId or teamId, ..., userId, at }`, with IDs only, never emails or names. They come from `scoreService` (reported, confirmed, disputed, resolved), `scheduleService`, `blackoutService` and `rescheduleService`. The last three also log refused attempts as `*.denied`, leaving out `userId` when the caller is signed out. League setup and RSVPs are not logged.
 - Integration tests use `tests/integration/helpers/testDb.ts`. Each file creates its own rows with a random suffix and deletes them in `afterAll`, so files can run in parallel. Without `DATABASE_URL_TEST` they skip locally and fail in CI.
 - Inside the Claude Code sandbox, the npm scripts can't read `.env.local`, which is denied, so `DATABASE_URL_TEST` is unset.
   - Agents run the integration tests against Prisma's local Postgres: `npx prisma dev --name <x>`, then `DATABASE_URL_TEST=<its url> npm run db:migrate:test` and `DATABASE_URL_TEST=... npx vitest run --no-file-parallelism`. The local server fails on parallel files and true concurrency tests with "unnamed prepared statement does not exist".
