@@ -13,6 +13,8 @@ Intramural league scheduling for university rec programs:
 
 **Demo video:** [Release page](https://github.com/marcusramos2024/Homework-4/releases/tag/demo-video) · [Direct MP4](https://github.com/marcusramos2024/Homework-4/releases/download/demo-video/fixture-demo.mp4) (5:45, captions burned in)
 
+**Blog post:** [Building an intramural league app when Claude Code wrote 90% of it](https://dev.to/marcusramos2024/building-an-intramural-league-app-when-claude-code-wrote-90-of-it-805)
+
 Built by Marcus Ramos and Theodore Pei for CS 6983 Project 3. Requirements are in [docs/PRD.md](docs/PRD.md), decisions in [docs/architecture.md](docs/architecture.md), and the testing strategy in [docs/testing.md](docs/testing.md).
 
 ## Architecture
