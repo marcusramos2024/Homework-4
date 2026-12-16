@@ -1,5 +1,5 @@
 import { auth, clerkClient } from "@clerk/nextjs/server";
-import { createAuth, type Identity } from "./authCore";
+import { createAuth, verifiedEmail, type Identity } from "./authCore";
 import { prismaAuthStore } from "./authStore";
 import { db } from "./db";
 
@@ -13,7 +13,7 @@ const clerkIdentity: Identity = {
   async profile(clerkId) {
     const user = await (await clerkClient()).users.getUser(clerkId);
     return {
-      email: user.primaryEmailAddress?.emailAddress ?? null,
+      email: verifiedEmail(user.primaryEmailAddress),
       displayName: user.fullName ?? user.username ?? null,
     };
   },
