@@ -14,7 +14,7 @@ Goal: finish the remaining user stories (coordinator cancellations and reschedul
 | #31   | Sprint 1 retro, Sprint 2 plan, README and CLAUDE.md update | Merged Dec 15, 19:21 (PR #32)                                                           |
 | #12   | US-7 standings with tiebreakers and playoff seeding        | Opened Dec 15, 19:39 (PR #33); CI green with unit, property, integration, and E2E tests |
 
-All planned Sprint 2 user stories are merged on `main`, and the carried-over standings story (#12) is implemented in PR #33 with green CI (merge pending).
+All Sprint 2 stories except carried-over #12 are merged on `main`; #12 is open in PR #33 with green CI (merge pending).
 
 ## What went well
 
